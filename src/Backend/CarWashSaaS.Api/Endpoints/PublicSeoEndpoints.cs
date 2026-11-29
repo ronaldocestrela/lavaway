@@ -37,6 +37,16 @@ public static class PublicSeoEndpoints
         Disallow: /admin
 
         # Rastreadores e Agentes de Inteligência Artificial (GEO / AIO)
+        User-agent: Copilot
+        Allow: /
+        Allow: /llms.txt
+        Allow: /llms-full.txt
+
+        User-agent: Bingbot
+        Allow: /
+        Allow: /llms.txt
+        Allow: /llms-full.txt
+
         User-agent: GPTBot
         Allow: /
         Allow: /llms.txt
