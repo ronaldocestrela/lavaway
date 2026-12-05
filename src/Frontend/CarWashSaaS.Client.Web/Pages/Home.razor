@@ -1327,6 +1327,11 @@
 
     private async Task SubmitHireRequest()
     {
+        if (_isSubmitting)
+        {
+            return;
+        }
+
         _errorMessage = null;
 
         if (string.IsNullOrWhiteSpace(_hireStoreName) ||

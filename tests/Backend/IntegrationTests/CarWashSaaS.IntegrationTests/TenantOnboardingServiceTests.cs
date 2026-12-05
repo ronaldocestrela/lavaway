@@ -189,9 +189,90 @@ public sealed class TenantOnboardingServiceTests
         Assert.Equal(ErrorType.Validation, result.Error!.Type);
     }
 
+    [Fact]
+    public async Task RegisterAsync_WhenUserCreationFails_ShouldNotCreateTenantOrSubscription()
+    {
+        _userRepository.NextCreateError = new Error(
+            "PasswordRequiresNonAlphanumeric",
+            "A senha deve conter pelo menos um caractere especial.",
+            ErrorType.Validation);
+
+        var request = new RegisterTenantRequest(
+            StoreName: "Lava Jato Falha Senha",
+            AdminName: "Pedro",
+            Email: "pedro@teste.com",
+            Password: "abcdef",
+            Phone: "(11) 99999-8888",
+            AcceptedTermsAndDpa: true);
+
+        var result = await _service.RegisterAsync(request);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("PasswordRequiresNonAlphanumeric", result.Error!.Code);
+        Assert.Empty(_tenantRepository.Tenants);
+        Assert.Empty(_subscriptionRepository.Subscriptions);
+        Assert.Empty(_userRepository.Users);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_WhenCalledRepeatedlyAfterFailures_ShouldCreateOnlySingleTenantOnSuccess()
+    {
+        var request = new RegisterTenantRequest(
+            StoreName: "Studio Auto Brilho",
+            AdminName: "Lucas",
+            Email: "lucas@autobrilho.com",
+            Password: "Password123!",
+            Phone: "(11) 99999-8888",
+            AcceptedTermsAndDpa: true);
+
+        for (var attempt = 0; attempt < 4; attempt++)
+        {
+            _userRepository.NextCreateError = new Error(
+                $"PasswordRule{attempt}",
+                "Erro simulado de validação de senha.",
+                ErrorType.Validation);
+
+            var failedResult = await _service.RegisterAsync(request);
+            Assert.False(failedResult.IsSuccess);
+        }
+
+        Assert.Empty(_tenantRepository.Tenants);
+        Assert.Empty(_subscriptionRepository.Subscriptions);
+
+        _userRepository.NextCreateError = null;
+        var successResult = await _service.RegisterAsync(request);
+
+        Assert.True(successResult.IsSuccess);
+        Assert.Single(_tenantRepository.Tenants);
+        Assert.Single(_subscriptionRepository.Subscriptions);
+        Assert.Single(_userRepository.Users);
+    }
+
+    [Fact]
+    public async Task RegisterAsync_WhenTenantPersistenceThrows_ShouldCompensateByDeletingCreatedUser()
+    {
+        _tenantRepository.ThrowOnAdd = true;
+
+        var request = new RegisterTenantRequest(
+            StoreName: "Lava Jato Erro DB",
+            AdminName: "Ana",
+            Email: "ana@teste.com",
+            Password: "Password123!",
+            Phone: "(11) 99999-8888",
+            AcceptedTermsAndDpa: true);
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.RegisterAsync(request));
+
+        Assert.Empty(_tenantRepository.Tenants);
+        Assert.Empty(_subscriptionRepository.Subscriptions);
+        Assert.Empty(_userRepository.Users);
+        Assert.Single(_userRepository.DeletedUserIds);
+    }
+
     private sealed class FakeTenantRepository : ITenantRepository
     {
         public List<Tenant> Tenants { get; } = [];
+        public bool ThrowOnAdd { get; set; }
 
         public Task<Tenant?> GetByIdAsync(Guid id, CancellationToken ct = default) =>
             Task.FromResult(Tenants.FirstOrDefault(t => t.Id == id));
@@ -204,6 +285,11 @@ public sealed class TenantOnboardingServiceTests
 
         public Task AddAsync(Tenant tenant, CancellationToken ct = default)
         {
+            if (ThrowOnAdd)
+            {
+                throw new InvalidOperationException("Simulated database failure on tenant insert.");
+            }
+
             Tenants.Add(tenant);
             return Task.CompletedTask;
         }
@@ -214,6 +300,8 @@ public sealed class TenantOnboardingServiceTests
     private sealed class FakeIdentityUserRepository : IIdentityUserRepository
     {
         public List<IdentityUserSnapshot> Users { get; } = [];
+        public List<Guid> DeletedUserIds { get; } = [];
+        public Error? NextCreateError { get; set; }
 
         public Task<IdentityUserSnapshot?> FindByEmailAsync(string email, CancellationToken ct = default) =>
             Task.FromResult(Users.FirstOrDefault(u => u.Email.Equals(email, StringComparison.OrdinalIgnoreCase)));
@@ -226,6 +314,11 @@ public sealed class TenantOnboardingServiceTests
 
         public Task<Result<IdentityUserSnapshot>> CreateUserAsync(Guid tenantId, string email, string password, ShopRole role, CancellationToken ct = default)
         {
+            if (NextCreateError is not null)
+            {
+                return Task.FromResult(Result<IdentityUserSnapshot>.Failure(NextCreateError));
+            }
+
             var user = new IdentityUserSnapshot(Guid.NewGuid(), tenantId, email, role);
             Users.Add(user);
             return Task.FromResult(Result<IdentityUserSnapshot>.Success(user));
@@ -239,6 +332,13 @@ public sealed class TenantOnboardingServiceTests
 
         public Task<Result> UpdateUserAsync(Guid userId, string email, string? newPassword, ShopRole? role, bool isActive, CancellationToken ct = default) =>
             Task.FromResult(Result.Success());
+
+        public Task<Result> DeleteUserAsync(Guid userId, CancellationToken ct = default)
+        {
+            DeletedUserIds.Add(userId);
+            Users.RemoveAll(u => u.Id == userId);
+            return Task.FromResult(Result.Success());
+        }
     }
 
     private sealed class FakeTenantSubscriptionRepository : ITenantSaasSubscriptionRepository

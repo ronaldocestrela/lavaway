@@ -68,33 +68,8 @@ public sealed class TenantOnboardingService(
             mutableAccessor.SetTenant(tenant.Id);
         }
 
-        await tenantRepository.AddAsync(tenant, ct);
-
-        var subscriptionResult = TenantSaasSubscription.CreateTrial(
-            tenant.Id,
-            endsAt: tenant.TrialEndsAtUtc,
-            defaultTier: request.PlanTier);
-
-        if (subscriptionResult.IsSuccess && subscriptionResult.Value is not null)
-        {
-            await subscriptionRepository.AddAsync(subscriptionResult.Value, ct);
-            await subscriptionRepository.SaveChangesAsync(ct);
-
-            if (quotaUsageRepository is not null)
-            {
-                var quotaUsageResult = TenantQuotaUsage.CreateForCycle(
-                    tenant.Id,
-                    subscriptionResult.Value.CurrentPeriodStartUtc,
-                    subscriptionResult.Value.CurrentPeriodEndUtc);
-
-                if (quotaUsageResult.IsSuccess && quotaUsageResult.Value is not null)
-                {
-                    await quotaUsageRepository.AddAsync(quotaUsageResult.Value, ct);
-                    await quotaUsageRepository.SaveChangesAsync(ct);
-                }
-            }
-        }
-
+        // Create the admin user first so that any validation error or concurrent duplicate-email conflict
+        // aborts before any Tenant, Subscription, or QuotaUsage rows are written.
         var createUserResult = await userRepository.CreateUserAsync(
             tenant.Id,
             normalizedEmail,
@@ -108,6 +83,51 @@ public sealed class TenantOnboardingService(
         }
 
         var adminUser = createUserResult.Value!;
+
+        try
+        {
+            await tenantRepository.AddAsync(tenant, ct);
+
+            var subscriptionResult = TenantSaasSubscription.CreateTrial(
+                tenant.Id,
+                endsAt: tenant.TrialEndsAtUtc,
+                defaultTier: request.PlanTier);
+
+            if (subscriptionResult.IsSuccess && subscriptionResult.Value is not null)
+            {
+                await subscriptionRepository.AddAsync(subscriptionResult.Value, ct);
+
+                if (quotaUsageRepository is not null)
+                {
+                    var quotaUsageResult = TenantQuotaUsage.CreateForCycle(
+                        tenant.Id,
+                        subscriptionResult.Value.CurrentPeriodStartUtc,
+                        subscriptionResult.Value.CurrentPeriodEndUtc);
+
+                    if (quotaUsageResult.IsSuccess && quotaUsageResult.Value is not null)
+                    {
+                        await quotaUsageRepository.AddAsync(quotaUsageResult.Value, ct);
+                    }
+                }
+
+                await subscriptionRepository.SaveChangesAsync(ct);
+            }
+        }
+        catch
+        {
+            // Compensating rollback: remove the newly created admin user so the lead can retry cleanly
+            // without hitting a duplicate-email conflict.
+            try
+            {
+                await userRepository.DeleteUserAsync(adminUser.Id, CancellationToken.None);
+            }
+            catch
+            {
+                // Best-effort compensation; preserve the original exception.
+            }
+
+            throw;
+        }
 
         var permissions = ShopRolePermissions.GetPermissions(ShopRole.Administrator);
         var accessToken = tokenService.GenerateAccessToken(

@@ -112,23 +112,49 @@ public sealed class IdentityUserRepository(
             CustomRoleId = customRoleId
         };
 
-        var result = await userManager.CreateAsync(user, password);
+        IdentityResult result;
+        try
+        {
+            result = await userManager.CreateAsync(user, password);
+        }
+        catch (DbUpdateException)
+        {
+            return Result<IdentityUserSnapshot>.Failure(new Error(
+                "user.email.duplicate",
+                "Já existe uma conta cadastrada com este e-mail.",
+                ErrorType.Conflict));
+        }
+
         if (!result.Succeeded)
         {
+            var isDuplicateEmail = result.Errors.Any(e =>
+                e.Code is "DuplicateEmail" or "DuplicateUserName");
+
+            if (isDuplicateEmail)
+            {
+                return Result<IdentityUserSnapshot>.Failure(new Error(
+                    "user.email.duplicate",
+                    "Já existe uma conta cadastrada com este e-mail.",
+                    ErrorType.Conflict));
+            }
+
             var firstError = result.Errors.FirstOrDefault();
+            var description = string.Join(" ", result.Errors.Select(TranslateIdentityError).Distinct());
             return Result<IdentityUserSnapshot>.Failure(new Error(
                 firstError?.Code ?? "user.creation.failed",
-                firstError?.Description ?? "Failed to create user.",
+                string.IsNullOrWhiteSpace(description) ? "Não foi possível criar o usuário." : description,
                 ErrorType.Validation));
         }
 
         var roleResult = await userManager.AddToRoleAsync(user, role.ToString());
         if (!roleResult.Succeeded)
         {
+            await userManager.DeleteAsync(user);
             var firstError = roleResult.Errors.FirstOrDefault();
+            var description = string.Join(" ", roleResult.Errors.Select(TranslateIdentityError).Distinct());
             return Result<IdentityUserSnapshot>.Failure(new Error(
                 firstError?.Code ?? "user.role.failed",
-                firstError?.Description ?? "Failed to assign role to user.",
+                string.IsNullOrWhiteSpace(description) ? "Não foi possível atribuir o perfil ao usuário." : description,
                 ErrorType.Validation));
         }
 
@@ -252,6 +278,48 @@ public sealed class IdentityUserRepository(
 
         return Result.Success();
     }
+
+    public async Task<Result> DeleteUserAsync(Guid userId, CancellationToken ct = default)
+    {
+        var user = await context.Users
+            .IgnoreQueryFilters()
+            .FirstOrDefaultAsync(u => u.Id == userId, ct);
+
+        if (user is null)
+        {
+            return Result.Success();
+        }
+
+        if (currentTenantAccessor?.TenantId is null && currentTenantAccessor is CurrentTenantAccessor mutableAccessor)
+        {
+            mutableAccessor.SetTenant(user.TenantId);
+        }
+
+        var deleteResult = await userManager.DeleteAsync(user);
+        if (!deleteResult.Succeeded)
+        {
+            var first = deleteResult.Errors.FirstOrDefault();
+            return Result.Failure(new Error(
+                first?.Code ?? "user.delete.failed",
+                first?.Description ?? "Failed to delete user.",
+                ErrorType.Validation));
+        }
+
+        return Result.Success();
+    }
+
+    private static string TranslateIdentityError(IdentityError error) => error.Code switch
+    {
+        "PasswordTooShort" => "A senha deve conter pelo menos 6 caracteres.",
+        "PasswordRequiresNonAlphanumeric" => "A senha deve conter pelo menos um caractere especial.",
+        "PasswordRequiresDigit" => "A senha deve conter pelo menos um número.",
+        "PasswordRequiresLower" => "A senha deve conter pelo menos uma letra minúscula.",
+        "PasswordRequiresUpper" => "A senha deve conter pelo menos uma letra maiúscula.",
+        "PasswordRequiresUniqueChars" => "A senha deve conter mais caracteres distintos.",
+        "DuplicateEmail" or "DuplicateUserName" => "Já existe uma conta cadastrada com este e-mail.",
+        "InvalidEmail" => "O e-mail informado não é válido.",
+        _ => error.Description
+    };
 
     private static ShopRole ParseRole(IList<string> roles)
     {

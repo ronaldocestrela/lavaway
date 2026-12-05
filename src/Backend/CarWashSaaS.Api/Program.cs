@@ -274,7 +274,15 @@ builder.Services.AddDbContext<BillingDbContext>(options =>
 var signingKey = builder.Configuration["Authentication:SigningKey"] ?? JwtTokenService.DefaultSigningKey;
 var issuer = builder.Configuration["Authentication:Issuer"] ?? authority;
 
-builder.Services.AddIdentityCore<ApplicationUser>(options => options.User.RequireUniqueEmail = true)
+builder.Services.AddIdentityCore<ApplicationUser>(options =>
+    {
+        options.User.RequireUniqueEmail = true;
+        options.Password.RequiredLength = 6;
+        options.Password.RequireDigit = false;
+        options.Password.RequireLowercase = false;
+        options.Password.RequireUppercase = false;
+        options.Password.RequireNonAlphanumeric = false;
+    })
     .AddRoles<IdentityRole<Guid>>()
     .AddEntityFrameworkStores<IdentityModuleDbContext>();
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)

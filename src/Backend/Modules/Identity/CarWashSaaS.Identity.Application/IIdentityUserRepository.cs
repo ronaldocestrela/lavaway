@@ -16,4 +16,6 @@ public interface IIdentityUserRepository
     Task<Result> UpdateUserAsync(Guid userId, string email, string? newPassword, ShopRole? role, bool isActive, CancellationToken ct = default);
     Task<Result> UpdateUserAsync(Guid userId, string email, string? newPassword, ShopRole? role, bool isActive, Guid? customRoleId, CancellationToken ct = default)
         => UpdateUserAsync(userId, email, newPassword, role, isActive, ct);
+    Task<Result> DeleteUserAsync(Guid userId, CancellationToken ct = default)
+        => Task.FromResult(Result.Success());
 }
