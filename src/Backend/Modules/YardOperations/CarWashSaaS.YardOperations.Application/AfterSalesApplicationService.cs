@@ -192,7 +192,8 @@ public sealed class AfterSalesApplicationService(
             return Result.Failure(new Error("after_sales.invalid_input", "Tenant e telefone são obrigatórios.", ErrorType.Validation));
         }
 
-        var order = await workOrderRepository.GetLatestCompletedOrderByPhoneAsync(tenantId, customerPhone, ct);
+        var order = await workOrderRepository.GetLatestPendingSurveyOrderByPhoneAsync(tenantId, customerPhone, ct)
+                    ?? await workOrderRepository.GetLatestCompletedOrderByPhoneAsync(tenantId, customerPhone, ct);
         if (order is null)
         {
             return Result.Failure(new Error("after_sales.order_not_found", "Nenhuma ordem de serviço recente encontrada para este cliente.", ErrorType.NotFound));
@@ -204,7 +205,12 @@ public sealed class AfterSalesApplicationService(
             return Result.Failure(ratingResult.Error!);
         }
 
-        await unitOfWork.SaveChangesAsync(ct);
+        var saveResult = await unitOfWork.SaveChangesAsync(ct);
+        if (!saveResult.IsSuccess)
+        {
+            return Result.Failure(saveResult.Error!);
+        }
+
         return Result.Success();
     }
 
@@ -213,7 +219,12 @@ public sealed class AfterSalesApplicationService(
         string customerPhone,
         CancellationToken ct = default)
     {
-        var order = await workOrderRepository.GetLatestCompletedOrderByPhoneAsync(tenantId, customerPhone, ct);
+        if (tenantId == Guid.Empty || string.IsNullOrWhiteSpace(customerPhone))
+        {
+            return Result<SatisfactionSurveyDto?>.Success(null);
+        }
+
+        var order = await workOrderRepository.GetLatestPendingSurveyOrderByPhoneAsync(tenantId, customerPhone, ct);
         if (order is null || !order.SurveySentAtUtc.HasValue || order.SurveyRating.HasValue)
         {
             return Result<SatisfactionSurveyDto?>.Success(null);
