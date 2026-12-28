@@ -213,6 +213,34 @@
     border: 1px solid rgba(239, 68, 68, 0.3);
 }
 
+.pickup-payment-notice {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    background: rgba(245, 158, 11, 0.12);
+    border: 1px solid rgba(245, 158, 11, 0.55);
+    border-radius: 10px;
+    padding: 0.75rem 1rem;
+}
+
+.notice-icon {
+    font-size: 1.4rem;
+    flex-shrink: 0;
+}
+
+.notice-info {
+    display: flex;
+    flex-direction: column;
+    gap: 0.15rem;
+    font-size: 0.825rem;
+    color: #fde68a;
+}
+
+.notice-info strong {
+    color: #fef3c7;
+    font-size: 0.9rem;
+}
+
 .subscription-available-box {
     display: flex;
     align-items: center;

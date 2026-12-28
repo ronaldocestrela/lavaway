@@ -67,6 +67,18 @@ public sealed class AfterSalesApplicationServiceTests
     }
 
     [Fact]
+    public async Task RegisterPickupAsync_Should_Fail_When_WorkOrder_Is_Not_Paid()
+    {
+        var (_, _, workOrder) = await SeedWorkOrderAsync(WorkOrderStatus.ReadyForPickup, isPaid: false);
+
+        var result = await _afterSalesService.RegisterPickupAsync(_tenantId, workOrder.Id);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("work_order.payment_required_for_pickup", result.Error?.Code);
+        Assert.Equal(ErrorType.Conflict, result.Error?.Type);
+    }
+
+    [Fact]
     public async Task ScanAndDispatchPendingSurveysAsync_Should_Dispatch_When_1Hour_Passed_And_OptedIn()
     {
         var (customer, vehicle, workOrder) = await SeedWorkOrderAsync(WorkOrderStatus.ReadyForPickup);
@@ -246,7 +258,7 @@ public sealed class AfterSalesApplicationServiceTests
         Assert.Contains("Civic", _dispatcher.SentMessages[0].Message);
     }
 
-    private async Task<(Customer, Vehicle, WorkOrder)> SeedWorkOrderAsync(WorkOrderStatus status)
+    private async Task<(Customer, Vehicle, WorkOrder)> SeedWorkOrderAsync(WorkOrderStatus status, bool isPaid = true)
     {
         var customer = Customer.Create(_tenantId, "Cliente Teste", "11999990000").Value!;
         await _customerRepo.AddAsync(customer);
@@ -267,6 +279,11 @@ public sealed class AfterSalesApplicationServiceTests
                 order.ChangeStatus(WorkOrderStatus.QualityControl);
             if (status is WorkOrderStatus.ReadyForPickup)
                 order.ChangeStatus(WorkOrderStatus.ReadyForPickup);
+        }
+
+        if (isPaid)
+        {
+            order.MarkPaymentConfirmed(order.TotalAmount, PaymentMethodConstants.Pix, DateTimeOffset.UtcNow);
         }
 
         await _workOrderRepo.AddAsync(order);

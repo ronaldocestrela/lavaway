@@ -236,6 +236,7 @@ public sealed class VehicleInspectionIntegrationTests(SqlServerFixture fixture)
             expiredWoEntity.ChangeStatus(WorkOrderStatus.Finishing);
             expiredWoEntity.ChangeStatus(WorkOrderStatus.QualityControl);
             expiredWoEntity.ChangeStatus(WorkOrderStatus.ReadyForPickup);
+            expiredWoEntity.MarkPaymentConfirmed(expiredWoEntity.TotalAmount, PaymentMethodConstants.Pix, DateTimeOffset.UtcNow.AddDays(-100));
             expiredWoEntity.RegisterPickup(DateTimeOffset.UtcNow.AddDays(-100));
             woRepo.Update(expiredWoEntity);
 
@@ -256,6 +257,7 @@ public sealed class VehicleInspectionIntegrationTests(SqlServerFixture fixture)
             recentWoEntity.ChangeStatus(WorkOrderStatus.Finishing);
             recentWoEntity.ChangeStatus(WorkOrderStatus.QualityControl);
             recentWoEntity.ChangeStatus(WorkOrderStatus.ReadyForPickup);
+            recentWoEntity.MarkPaymentConfirmed(recentWoEntity.TotalAmount, PaymentMethodConstants.Pix, DateTimeOffset.UtcNow.AddDays(-15));
             recentWoEntity.RegisterPickup(DateTimeOffset.UtcNow.AddDays(-15));
             woRepo.Update(recentWoEntity);
 

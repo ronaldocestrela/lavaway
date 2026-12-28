@@ -160,6 +160,7 @@ public sealed class YardKanbanApplicationServiceTests
         wo2.ChangeStatus(WorkOrderStatus.Finishing);
         wo2.ChangeStatus(WorkOrderStatus.QualityControl);
         wo2.ChangeStatus(WorkOrderStatus.ReadyForPickup);
+        wo2.MarkPaymentConfirmed(wo2.TotalAmount, PaymentMethodConstants.Pix, DateTimeOffset.UtcNow);
         wo2.RegisterPickup();
 
         var appService = env.CreateApplicationService();

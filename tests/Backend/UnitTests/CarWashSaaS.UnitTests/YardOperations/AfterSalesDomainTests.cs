@@ -30,6 +30,23 @@ public class AfterSalesDomainTests
     }
 
     [Fact]
+    public void RegisterPickup_Should_Fail_When_WorkOrder_Is_Not_Paid()
+    {
+        var order = CreateTestWorkOrder();
+        order.ChangeStatus(WorkOrderStatus.InWashing);
+        order.ChangeStatus(WorkOrderStatus.Finishing);
+        order.ChangeStatus(WorkOrderStatus.QualityControl);
+        order.ChangeStatus(WorkOrderStatus.ReadyForPickup);
+
+        var result = order.RegisterPickup();
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("work_order.payment_required_for_pickup", result.Error?.Code);
+        Assert.Equal(ErrorType.Conflict, result.Error?.Type);
+        Assert.Null(order.PickedUpAtUtc);
+    }
+
+    [Fact]
     public void RegisterPickup_Should_Succeed_When_WorkOrder_Is_ReadyForPickup()
     {
         var order = CreateTestWorkOrder();
@@ -37,6 +54,7 @@ public class AfterSalesDomainTests
         order.ChangeStatus(WorkOrderStatus.Finishing);
         order.ChangeStatus(WorkOrderStatus.QualityControl);
         order.ChangeStatus(WorkOrderStatus.ReadyForPickup);
+        order.MarkPaymentConfirmed(order.TotalAmount, PaymentMethodConstants.Pix, DateTimeOffset.UtcNow);
 
         var pickupTime = DateTimeOffset.UtcNow.AddMinutes(-5);
         var result = order.RegisterPickup(pickupTime, "Entregue com chave na mão");
@@ -54,6 +72,7 @@ public class AfterSalesDomainTests
         order.ChangeStatus(WorkOrderStatus.Finishing);
         order.ChangeStatus(WorkOrderStatus.QualityControl);
         order.ChangeStatus(WorkOrderStatus.ReadyForPickup);
+        order.MarkPaymentConfirmed(order.TotalAmount, PaymentMethodConstants.Cash, DateTimeOffset.UtcNow);
         order.RegisterPickup();
 
         var secondResult = order.RegisterPickup();
@@ -81,6 +100,7 @@ public class AfterSalesDomainTests
         order.ChangeStatus(WorkOrderStatus.Finishing);
         order.ChangeStatus(WorkOrderStatus.QualityControl);
         order.ChangeStatus(WorkOrderStatus.ReadyForPickup);
+        order.MarkPaymentConfirmed(order.TotalAmount, PaymentMethodConstants.Pix, DateTimeOffset.UtcNow);
         order.RegisterPickup();
 
         var sentAt = DateTimeOffset.UtcNow;
@@ -98,6 +118,7 @@ public class AfterSalesDomainTests
         order.ChangeStatus(WorkOrderStatus.Finishing);
         order.ChangeStatus(WorkOrderStatus.QualityControl);
         order.ChangeStatus(WorkOrderStatus.ReadyForPickup);
+        order.MarkPaymentConfirmed(order.TotalAmount, PaymentMethodConstants.Pix, DateTimeOffset.UtcNow);
         order.RegisterPickup();
         order.RecordSatisfactionSurveySent(DateTimeOffset.UtcNow);
 

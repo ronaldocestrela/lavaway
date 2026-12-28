@@ -64,6 +64,7 @@ public sealed class PlatformYardMetricsServiceTests
         wo1.ChangeStatus(WorkOrderStatus.Finishing);
         wo1.ChangeStatus(WorkOrderStatus.QualityControl);
         wo1.ChangeStatus(WorkOrderStatus.ReadyForPickup);
+        wo1.MarkPaymentConfirmed(wo1.TotalAmount, PaymentMethodConstants.Pix, DateTimeOffset.UtcNow.AddDays(-2));
         wo1.RegisterPickup(DateTimeOffset.UtcNow.AddDays(-2));
         repo.WorkOrders.Add(wo1);
 
@@ -72,6 +73,7 @@ public sealed class PlatformYardMetricsServiceTests
         wo2.ChangeStatus(WorkOrderStatus.Finishing);
         wo2.ChangeStatus(WorkOrderStatus.QualityControl);
         wo2.ChangeStatus(WorkOrderStatus.ReadyForPickup);
+        wo2.MarkPaymentConfirmed(wo2.TotalAmount, PaymentMethodConstants.Cash, DateTimeOffset.UtcNow.AddDays(-1));
         wo2.RegisterPickup(DateTimeOffset.UtcNow.AddDays(-1));
         repo.WorkOrders.Add(wo2);
 

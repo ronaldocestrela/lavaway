@@ -323,6 +323,14 @@ public sealed class WorkOrder : IMustHaveTenant
                 ErrorType.Conflict));
         }
 
+        if (!IsPaid)
+        {
+            return Result<WorkOrder>.Failure(new Error(
+                "work_order.payment_required_for_pickup",
+                "Não é possível registrar a retirada antes da confirmação do pagamento da ordem de serviço.",
+                ErrorType.Conflict));
+        }
+
         var timestamp = pickedUpAtUtc ?? DateTimeOffset.UtcNow;
         PickedUpAtUtc = timestamp;
 
