@@ -1,5 +1,7 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using Bunit;
 using CarWashSaaS.Client.Core;
 using CarWashSaaS.Client.Web.Pages;
@@ -297,5 +299,139 @@ public sealed class ReportsPageComponentTests : BunitContext
         cut.WaitForState(() => cut.FindAll("[role='alert']").Count > 0);
 
         Assert.Contains("Não foi possível carregar o relatório", cut.Find("[role='alert']").TextContent);
+    }
+
+    [Fact]
+    public void ReportsPage_Export_Csv_And_Pdf_Should_Call_Endpoint_And_Trigger_Js_Download()
+    {
+        var csvBytes = Encoding.UTF8.GetBytes("\uFEFFData;Valor\r\n28/12/2026;120,00\r\n");
+        var pdfBytes = Encoding.ASCII.GetBytes("%PDF-1.4\n%%EOF");
+
+        var handler = new StubHttpMessageHandler((req, _) =>
+        {
+            var path = req.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/reports/financial/summary", StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(CreateSummary(true))
+                });
+            }
+
+            if (path.EndsWith("/reports/financial/closings", StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(CreateClosings())
+                });
+            }
+
+            if (path.EndsWith("/reports/financial/transactions", StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(CreateTransactions())
+                });
+            }
+
+            if (path.EndsWith("/reports/financial/export", StringComparison.OrdinalIgnoreCase))
+            {
+                var isPdf = req.RequestUri.Query.Contains("format=pdf", StringComparison.OrdinalIgnoreCase);
+                var resp = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(isPdf ? pdfBytes : csvBytes)
+                };
+                resp.Content.Headers.ContentType = new MediaTypeHeaderValue(isPdf ? "application/pdf" : "text/csv");
+                resp.Content.Headers.ContentDisposition = new ContentDispositionHeaderValue("attachment")
+                {
+                    FileName = isPdf
+                        ? "lavaway-financeiro-2026-12-01-a-2026-12-28.pdf"
+                        : "lavaway-financeiro-2026-12-01-a-2026-12-28.csv"
+                };
+                return Task.FromResult(resp);
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        });
+
+        RegisterServices(handler, "Administrator");
+        JSInterop.Mode = JSRuntimeMode.Loose;
+
+        var cut = Render<ReportsPage>();
+        cut.WaitForState(() => cut.Markup.Contains("Resultado Gerencial"));
+
+        cut.Find("button[data-export-format='csv']").Click();
+        cut.WaitForState(() => JSInterop.Invocations["downloadFileFromBase64"].Count == 1
+            && !cut.Find("button[data-export-format='pdf']").HasAttribute("disabled"));
+
+        var csvInvocation = JSInterop.Invocations["downloadFileFromBase64"][0];
+        Assert.Equal("downloadFileFromBase64", csvInvocation.Identifier);
+        Assert.Equal("lavaway-financeiro-2026-12-01-a-2026-12-28.csv", csvInvocation.Arguments[0]);
+        Assert.Contains("text/csv", csvInvocation.Arguments[1]?.ToString());
+        Assert.Equal(Convert.ToBase64String(csvBytes), csvInvocation.Arguments[2]);
+
+        cut.Find("button[data-export-format='pdf']").Click();
+        cut.WaitForState(() => JSInterop.Invocations["downloadFileFromBase64"].Count == 2
+            && !cut.Find("button[data-export-format='pdf']").HasAttribute("disabled"));
+
+        var pdfInvocation = JSInterop.Invocations["downloadFileFromBase64"][1];
+        Assert.Equal("lavaway-financeiro-2026-12-01-a-2026-12-28.pdf", pdfInvocation.Arguments[0]);
+        Assert.Contains("application/pdf", pdfInvocation.Arguments[1]?.ToString());
+        Assert.Equal(Convert.ToBase64String(pdfBytes), pdfInvocation.Arguments[2]);
+    }
+
+    [Fact]
+    public void ReportsPage_Export_Failure_Should_Show_Error_Toast_And_Not_Invoke_Js()
+    {
+        var handler = new StubHttpMessageHandler((req, _) =>
+        {
+            var path = req.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/reports/financial/summary", StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(CreateSummary(true))
+                });
+            }
+
+            if (path.EndsWith("/reports/financial/closings", StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(CreateClosings())
+                });
+            }
+
+            if (path.EndsWith("/reports/financial/transactions", StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(CreateTransactions())
+                });
+            }
+
+            if (path.EndsWith("/reports/financial/export", StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                {
+                    Content = new StringContent("Erro ao gerar arquivo")
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        });
+
+        RegisterServices(handler, "Administrator");
+        JSInterop.SetupVoid("downloadFileFromBase64", _ => true);
+
+        var toastService = (ToastService)Services.GetRequiredService<IToastService>();
+        var cut = Render<ReportsPage>();
+        cut.WaitForState(() => cut.Markup.Contains("Resultado Gerencial"));
+
+        cut.Find("button[data-export-format='pdf']").Click();
+        cut.WaitForState(() => toastService.Toasts.Any(t => t.Level == ToastLevel.Error));
+
+        Assert.Empty(JSInterop.Invocations["downloadFileFromBase64"]);
+        Assert.Contains(toastService.Toasts, t => t.Level == ToastLevel.Error && t.Message.Contains("Não foi possível exportar"));
     }
 }

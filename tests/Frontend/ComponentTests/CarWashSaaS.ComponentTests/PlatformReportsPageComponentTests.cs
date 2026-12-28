@@ -1,5 +1,7 @@
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using Bunit;
 using CarWashSaaS.Client.Core;
 using CarWashSaaS.Client.Web.Pages;
@@ -190,5 +192,107 @@ public sealed class PlatformReportsPageComponentTests : BunitContext
         var errorCut = secondContext.Render<PlatformReportsPage>();
         errorCut.WaitForState(() => errorCut.FindAll("[role='alert']").Count > 0);
         Assert.Contains("Não foi possível carregar o relatório de saúde da plataforma", errorCut.Find("[role='alert']").TextContent);
+    }
+
+    [Fact]
+    public void PlatformReportsPage_Export_Csv_And_Pdf_Should_Call_Endpoint_And_Trigger_Js_Download()
+    {
+        var csvBytes = Encoding.UTF8.GetBytes("\uFEFFTenant;Risco\r\nLava Rápido Express;Alto Risco\r\n");
+        var pdfBytes = Encoding.ASCII.GetBytes("%PDF-1.4\n%%EOF");
+
+        var handler = new StubHttpMessageHandler((req, _) =>
+        {
+            var path = req.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/platform/reports/tenant-health", StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(CreateSampleReport())
+                });
+            }
+
+            if (path.EndsWith("/platform/reports/tenant-health/export", StringComparison.OrdinalIgnoreCase))
+            {
+                var isPdf = req.RequestUri.Query.Contains("format=pdf", StringComparison.OrdinalIgnoreCase);
+                var resp = new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(isPdf ? pdfBytes : csvBytes)
+                };
+                resp.Content.Headers.ContentType = new MediaTypeHeaderValue(isPdf ? "application/pdf" : "text/csv");
+                resp.Content.Headers.ContentDisposition = new ContentDispositionHeaderValue("attachment")
+                {
+                    FileName = isPdf
+                        ? "lavaway-saude-tenants-2026-12-01-a-2026-12-28.pdf"
+                        : "lavaway-saude-tenants-2026-12-01-a-2026-12-28.csv"
+                };
+                return Task.FromResult(resp);
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        });
+
+        RegisterServices(handler);
+        JSInterop.Mode = JSRuntimeMode.Loose;
+
+        var cut = Render<PlatformReportsPage>();
+        cut.WaitForState(() => cut.Markup.Contains("Lava Rápido Express"));
+
+        cut.Find("button[data-export-format='csv']").Click();
+        cut.WaitForState(() => JSInterop.Invocations["downloadFileFromBase64"].Count == 1
+            && !cut.Find("button[data-export-format='pdf']").HasAttribute("disabled"));
+
+        var csvInvocation = JSInterop.Invocations["downloadFileFromBase64"][0];
+        Assert.Equal("downloadFileFromBase64", csvInvocation.Identifier);
+        Assert.Equal("lavaway-saude-tenants-2026-12-01-a-2026-12-28.csv", csvInvocation.Arguments[0]);
+        Assert.Contains("text/csv", csvInvocation.Arguments[1]?.ToString());
+        Assert.Equal(Convert.ToBase64String(csvBytes), csvInvocation.Arguments[2]);
+
+        cut.Find("button[data-export-format='pdf']").Click();
+        cut.WaitForState(() => JSInterop.Invocations["downloadFileFromBase64"].Count == 2
+            && !cut.Find("button[data-export-format='pdf']").HasAttribute("disabled"));
+
+        var pdfInvocation = JSInterop.Invocations["downloadFileFromBase64"][1];
+        Assert.Equal("lavaway-saude-tenants-2026-12-01-a-2026-12-28.pdf", pdfInvocation.Arguments[0]);
+        Assert.Contains("application/pdf", pdfInvocation.Arguments[1]?.ToString());
+        Assert.Equal(Convert.ToBase64String(pdfBytes), pdfInvocation.Arguments[2]);
+    }
+
+    [Fact]
+    public void PlatformReportsPage_Export_Failure_Should_Show_Error_Toast_And_Not_Invoke_Js()
+    {
+        var handler = new StubHttpMessageHandler((req, _) =>
+        {
+            var path = req.RequestUri!.AbsolutePath;
+            if (path.EndsWith("/platform/reports/tenant-health", StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = JsonContent.Create(CreateSampleReport())
+                });
+            }
+
+            if (path.EndsWith("/platform/reports/tenant-health/export", StringComparison.OrdinalIgnoreCase))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.InternalServerError)
+                {
+                    Content = new StringContent("Erro na exportação")
+                });
+            }
+
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.NotFound));
+        });
+
+        RegisterServices(handler);
+        JSInterop.SetupVoid("downloadFileFromBase64", _ => true);
+
+        var toastService = (ToastService)Services.GetRequiredService<IToastService>();
+        var cut = Render<PlatformReportsPage>();
+        cut.WaitForState(() => cut.Markup.Contains("Lava Rápido Express"));
+
+        cut.Find("button[data-export-format='csv']").Click();
+        cut.WaitForState(() => toastService.Toasts.Any(t => t.Level == ToastLevel.Error));
+
+        Assert.Empty(JSInterop.Invocations["downloadFileFromBase64"]);
+        Assert.Contains(toastService.Toasts, t => t.Level == ToastLevel.Error && t.Message.Contains("Não foi possível exportar"));
     }
 }
