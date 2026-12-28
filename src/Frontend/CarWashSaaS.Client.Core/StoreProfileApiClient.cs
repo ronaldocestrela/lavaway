@@ -35,6 +35,20 @@ public sealed class StoreProfileApiClient(HttpClient httpClient)
         return await ReadResponseAsync<StoreProfileDto>(response, ct);
     }
 
+    public async Task<OperatingHoursScheduleDto> GetOperatingHoursAsync(CancellationToken ct = default)
+    {
+        using var response = await httpClient.GetAsync("tenants/operating-hours", ct);
+        return await ReadResponseAsync<OperatingHoursScheduleDto>(response, ct);
+    }
+
+    public async Task<OperatingHoursScheduleDto> UpdateOperatingHoursAsync(
+        UpdateOperatingHoursRequest request,
+        CancellationToken ct = default)
+    {
+        using var response = await httpClient.PutAsJsonAsync("tenants/operating-hours", request, ct);
+        return await ReadResponseAsync<OperatingHoursScheduleDto>(response, ct);
+    }
+
     public async Task<StoreProfileDto> UploadLogoAsync(
         Stream logoStream,
         string fileName,

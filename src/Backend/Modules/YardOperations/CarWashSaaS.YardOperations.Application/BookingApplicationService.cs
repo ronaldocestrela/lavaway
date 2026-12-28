@@ -10,9 +10,10 @@ public sealed class BookingApplicationService(
     ICustomerVehicleSearchRepository customerSearchRepository,
     IUnitOfWork unitOfWork,
     ICustomerRepository? customerRepository = null,
-    IVehicleRepository? vehicleRepository = null) : ISchedulingBookingLookup
+    IVehicleRepository? vehicleRepository = null,
+    ITenantOperatingHoursLookup? operatingHoursLookup = null) : ISchedulingBookingLookup
 {
-    private readonly BookingCapacityChecker _capacityChecker = new(capacityRepository, bookingRepository);
+    private readonly BookingCapacityChecker _capacityChecker = new(capacityRepository, bookingRepository, operatingHoursLookup);
 
     public async Task<Result<IReadOnlyList<ServiceDto>>> GetAvailableServicesCatalogAsync(
         Guid tenantId,
@@ -83,6 +84,17 @@ public sealed class BookingApplicationService(
         if (price is null)
         {
             return Result<BookingConfirmationDto>.Failure(new Error("booking.price.not_configured", "Price not configured for this vehicle size.", ErrorType.Validation));
+        }
+
+        var hoursValidation = await _capacityChecker.ValidateOperatingHoursAsync(
+            tenantId,
+            request.ScheduledDate,
+            request.ScheduledTime,
+            ct);
+
+        if (!hoursValidation.IsSuccess)
+        {
+            return Result<BookingConfirmationDto>.Failure(hoursValidation.Error!);
         }
 
         var hasCapacity = await _capacityChecker.HasCapacityAsync(
@@ -250,6 +262,20 @@ public sealed class BookingApplicationService(
             return Result<BookingConfirmationDto>.Failure(new Error("booking.price.not_configured", "Price not configured for this vehicle size.", ErrorType.Validation));
         }
 
+        if (!request.AllowOutsideOperatingHours)
+        {
+            var hoursValidation = await _capacityChecker.ValidateOperatingHoursAsync(
+                tenantId,
+                request.ScheduledDate,
+                request.ScheduledTime,
+                ct);
+
+            if (!hoursValidation.IsSuccess)
+            {
+                return Result<BookingConfirmationDto>.Failure(hoursValidation.Error!);
+            }
+        }
+
         var hasCapacity = await _capacityChecker.HasCapacityAsync(
             tenantId,
             request.ScheduledDate,
@@ -370,17 +396,40 @@ public sealed class BookingApplicationService(
         return Result<BookingSummaryDto>.Success(MapToSummaryDto(booking));
     }
 
+    public Task<Result<BookingSummaryDto>> RescheduleBookingAsync(
+        Guid tenantId,
+        Guid bookingId,
+        DateOnly newDate,
+        TimeOnly newTime,
+        CancellationToken ct = default) =>
+        RescheduleBookingAsync(tenantId, bookingId, newDate, newTime, allowOutsideOperatingHours: false, ct);
+
     public async Task<Result<BookingSummaryDto>> RescheduleBookingAsync(
         Guid tenantId,
         Guid bookingId,
         DateOnly newDate,
         TimeOnly newTime,
+        bool allowOutsideOperatingHours,
         CancellationToken ct = default)
     {
         var booking = await bookingRepository.GetByIdAsync(bookingId, ct);
         if (booking is null || booking.TenantId != tenantId)
         {
             return Result<BookingSummaryDto>.Failure(new Error("booking.not_found", "Booking not found.", ErrorType.NotFound));
+        }
+
+        if (!allowOutsideOperatingHours)
+        {
+            var hoursValidation = await _capacityChecker.ValidateOperatingHoursAsync(
+                tenantId,
+                newDate,
+                newTime,
+                ct);
+
+            if (!hoursValidation.IsSuccess)
+            {
+                return Result<BookingSummaryDto>.Failure(hoursValidation.Error!);
+            }
         }
 
         var hasCapacity = await _capacityChecker.HasCapacityAsync(

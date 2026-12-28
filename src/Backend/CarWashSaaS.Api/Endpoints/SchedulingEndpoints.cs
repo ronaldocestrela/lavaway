@@ -156,7 +156,7 @@ public static class SchedulingEndpoints
                 return Results.Problem("A valid tenant is required.", statusCode: StatusCodes.Status403Forbidden);
             }
 
-            var result = await service.RescheduleBookingAsync(tenantId, id, request.NewDate, request.NewTime, ct);
+            var result = await service.RescheduleBookingAsync(tenantId, id, request.NewDate, request.NewTime, request.AllowOutsideOperatingHours, ct);
             return result.IsSuccess
                 ? Results.Ok(result.Value)
                 : result.Error!.Type switch

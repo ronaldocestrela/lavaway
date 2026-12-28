@@ -75,9 +75,14 @@ public sealed class SchedulingApiClient(HttpClient httpClient)
         return await ReadResponseAsync<BookingSummaryDto>(response, ct);
     }
 
-    public async Task<BookingSummaryDto> RescheduleBookingAsync(Guid id, DateOnly newDate, TimeOnly newTime, CancellationToken ct = default)
+    public async Task<BookingSummaryDto> RescheduleBookingAsync(
+        Guid id,
+        DateOnly newDate,
+        TimeOnly newTime,
+        bool allowOutsideOperatingHours = false,
+        CancellationToken ct = default)
     {
-        var request = new RescheduleBookingRequest(newDate, newTime);
+        var request = new RescheduleBookingRequest(newDate, newTime, allowOutsideOperatingHours);
         using var response = await httpClient.PostAsJsonAsync($"scheduling/bookings/{id}/reschedule", request, ct);
         return await ReadResponseAsync<BookingSummaryDto>(response, ct);
     }

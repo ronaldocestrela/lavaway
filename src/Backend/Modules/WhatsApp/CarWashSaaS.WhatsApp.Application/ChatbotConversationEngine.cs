@@ -15,7 +15,8 @@ public sealed class ChatbotConversationEngine(
     IWorkOrderPaymentLookup? workOrderPaymentLookup = null,
     IPixBillingLookup? pixBillingLookup = null,
     ILoyaltyLookup? loyaltyLookup = null,
-    ICustomerLookup? customerLookup = null)
+    ICustomerLookup? customerLookup = null,
+    ITenantOperatingHoursLookup? operatingHoursLookup = null)
 {
     private static readonly TimeSpan SessionTimeout = TimeSpan.FromMinutes(30);
 
@@ -545,31 +546,26 @@ public sealed class ChatbotConversationEngine(
         session.SelectVehicleSize(size, price);
         session.MoveToStep(ChatbotStep.SelectingDate);
 
-        var today = BrazilTime.Today;
-        var tomorrow = today.AddDays(1);
-        var dayAfter = today.AddDays(2);
-
+        var datePrompt = await BuildDateSelectionOptionsAsync(tenantId, ct);
         var message = $"Porte: *{VehicleSizeConstants.GetDisplayName(size)}* (Valor: *R$ {price:N2}*)\n\n" +
                       "📅 *Para qual data deseja agendar?*\n" +
-                      $"1 - Hoje ({today:dd/MM})\n" +
-                      $"2 - Amanhã ({tomorrow:dd/MM})\n" +
-                      $"3 - {dayAfter:dd/MM}\n\n" +
-                      "Ou digite a data no formato *DD/MM*:";
+                      datePrompt;
         return await SendBotReplyAsync(tenantId, session.CustomerPhone, message, ct);
     }
 
     private async Task<Result> HandleSelectingDateAsync(Guid tenantId, ChatbotConversationSession session, string text, CancellationToken ct)
     {
         var today = BrazilTime.Today;
+        var quickDates = await GetNextOpenDatesAsync(tenantId, today, 3, ct);
         DateOnly targetDate;
 
-        if (text is "1") targetDate = today;
-        else if (text is "2") targetDate = today.AddDays(1);
-        else if (text is "3") targetDate = today.AddDays(2);
+        if (text is "1" && quickDates.Count >= 1) targetDate = quickDates[0];
+        else if (text is "2" && quickDates.Count >= 2) targetDate = quickDates[1];
+        else if (text is "3" && quickDates.Count >= 3) targetDate = quickDates[2];
         else if (TryParseDate(text, out var parsedDate)) targetDate = parsedDate;
         else
         {
-            var reply = "Data inválida. Digite 1 para Hoje, 2 para Amanhã ou a data no formato DD/MM (Ex: 15/10):";
+            var reply = "Data inválida. Escolha uma das opções numéricas acima ou digite a data no formato DD/MM (Ex: 15/10):";
             return await SendBotReplyAsync(tenantId, session.CustomerPhone, reply, ct);
         }
 
@@ -588,7 +584,12 @@ public sealed class ChatbotConversationEngine(
 
         if (!slotsResult.IsSuccess || slotsResult.Value!.Count == 0)
         {
-            var reply = $"Infelizmente não há horários disponíveis para {targetDate:dd/MM}.\nPor favor, digite outra data no formato DD/MM:";
+            var reply = await BuildNoSlotsMessageAsync(
+                tenantId,
+                targetDate,
+                session.SelectedServiceId!.Value,
+                session.SelectedVehicleSize!,
+                ct);
             return await SendBotReplyAsync(tenantId, session.CustomerPhone, reply, ct);
         }
 
@@ -662,16 +663,10 @@ public sealed class ChatbotConversationEngine(
                 session.SelectVehicleSize(vehicleSize, price);
                 session.MoveToStep(ChatbotStep.SelectingDate);
 
-                var today = BrazilTime.Today;
-                var tomorrow = today.AddDays(1);
-                var dayAfter = today.AddDays(2);
-
+                var datePrompt = await BuildDateSelectionOptionsAsync(tenantId, ct);
                 var message = $"Veículo: *{selectedVehicle.Plate}* ({VehicleSizeConstants.GetDisplayName(vehicleSize)} - Valor: *R$ {price:N2}*)\n\n" +
                               "📅 *Para qual data deseja agendar?*\n" +
-                              $"1 - Hoje ({today:dd/MM})\n" +
-                              $"2 - Amanhã ({tomorrow:dd/MM})\n" +
-                              $"3 - {dayAfter:dd/MM}\n\n" +
-                              "Ou digite a data no formato *DD/MM*:";
+                              datePrompt;
                 return await SendBotReplyAsync(tenantId, session.CustomerPhone, message, ct);
             }
 
@@ -746,6 +741,17 @@ public sealed class ChatbotConversationEngine(
                     var reply = "⚠️ Ops! Esse horário acabou de ser preenchido por outro cliente.\n" +
                                 "Por favor, digite *1* para escolher outro horário vago para a mesma data.";
                     return await SendBotReplyAsync(tenantId, session.CustomerPhone, reply, ct);
+                }
+
+                if (createResult.Error!.Code == "booking.outside_operating_hours")
+                {
+                    return await HandleOutsideOperatingHoursReplyAsync(
+                        tenantId,
+                        session,
+                        session.SelectedDate!.Value,
+                        createResult.Error.Description,
+                        isRescheduling: false,
+                        ct);
                 }
 
                 return await SendBotReplyAsync(tenantId, session.CustomerPhone, $"Não foi possível confirmar: {createResult.Error.Description}", ct);
@@ -959,15 +965,16 @@ public sealed class ChatbotConversationEngine(
     private async Task<Result> HandleReschedulingDateAsync(Guid tenantId, ChatbotConversationSession session, string text, CancellationToken ct)
     {
         var today = BrazilTime.Today;
+        var quickDates = await GetNextOpenDatesAsync(tenantId, today, 3, ct);
         DateOnly targetDate;
 
-        if (text is "1") targetDate = today;
-        else if (text is "2") targetDate = today.AddDays(1);
-        else if (text is "3") targetDate = today.AddDays(2);
+        if (text is "1" && quickDates.Count >= 1) targetDate = quickDates[0];
+        else if (text is "2" && quickDates.Count >= 2) targetDate = quickDates[1];
+        else if (text is "3" && quickDates.Count >= 3) targetDate = quickDates[2];
         else if (TryParseDate(text, out var parsedDate)) targetDate = parsedDate;
         else
         {
-            var reply = "Data inválida. Digite 1 para Hoje, 2 para Amanhã ou a data no formato DD/MM (Ex: 15/10):";
+            var reply = "Data inválida. Escolha uma das opções numéricas acima ou digite a data no formato DD/MM (Ex: 15/10):";
             return await SendBotReplyAsync(tenantId, session.CustomerPhone, reply, ct);
         }
 
@@ -986,7 +993,12 @@ public sealed class ChatbotConversationEngine(
 
         if (!slotsResult.IsSuccess || slotsResult.Value!.Count == 0)
         {
-            var reply = $"Infelizmente não há horários disponíveis para {targetDate:dd/MM}.\nPor favor, digite outra data no formato DD/MM:";
+            var reply = await BuildNoSlotsMessageAsync(
+                tenantId,
+                targetDate,
+                session.SelectedServiceId!.Value,
+                session.SelectedVehicleSize!,
+                ct);
             return await SendBotReplyAsync(tenantId, session.CustomerPhone, reply, ct);
         }
 
@@ -1034,6 +1046,17 @@ public sealed class ChatbotConversationEngine(
                 var reply = "⚠️ Ops! Esse horário acabou de ser preenchido por outro cliente.\n" +
                             "Por favor, digite outro número de horário vago listado acima:";
                 return await SendBotReplyAsync(tenantId, session.CustomerPhone, reply, ct);
+            }
+
+            if (rescheduleResult.Error!.Code == "booking.outside_operating_hours")
+            {
+                return await HandleOutsideOperatingHoursReplyAsync(
+                    tenantId,
+                    session,
+                    session.SelectedDate!.Value,
+                    rescheduleResult.Error.Description,
+                    isRescheduling: true,
+                    ct);
             }
 
             return await SendBotReplyAsync(tenantId, session.CustomerPhone,
@@ -1107,19 +1130,154 @@ public sealed class ChatbotConversationEngine(
         session.SetVehiclePlate(booking.VehiclePlate);
         session.MoveToStep(ChatbotStep.ReschedulingDate);
 
-        var today = BrazilTime.Today;
-        var tomorrow = today.AddDays(1);
-        var dayAfter = today.AddDays(2);
-
+        var datePrompt = await BuildDateSelectionOptionsAsync(tenantId, ct);
         var message = $"🔄 *Remarcação de Agendamento (#{booking.Protocol})*\n\n" +
                       $"Serviço: *{booking.ServiceName}* ({booking.VehiclePlate})\n\n" +
                       "📅 *Para qual data deseja remarcar?*\n" +
-                      $"1 - Hoje ({today:dd/MM})\n" +
-                      $"2 - Amanhã ({tomorrow:dd/MM})\n" +
-                      $"3 - {dayAfter:dd/MM}\n\n" +
-                      "Ou digite a data no formato *DD/MM*:";
+                      datePrompt;
 
         return await SendBotReplyAsync(tenantId, session.CustomerPhone, message, ct);
+    }
+
+    private async Task<OperatingHoursScheduleDto> GetOperatingHoursAsync(Guid tenantId, CancellationToken ct)
+    {
+        if (operatingHoursLookup is not null)
+        {
+            var result = await operatingHoursLookup.GetOperatingHoursAsync(tenantId, ct);
+            if (result.IsSuccess && result.Value is not null)
+            {
+                return result.Value;
+            }
+        }
+
+        return OperatingHoursRules.CreateDefaultSchedule();
+    }
+
+    private async Task<IReadOnlyList<DateOnly>> GetNextOpenDatesAsync(
+        Guid tenantId,
+        DateOnly fromDate,
+        int count,
+        CancellationToken ct)
+    {
+        var schedule = await GetOperatingHoursAsync(tenantId, ct);
+        var openDates = new List<DateOnly>(count);
+
+        for (var offset = 0; offset < 14 && openDates.Count < count; offset++)
+        {
+            var candidate = fromDate.AddDays(offset);
+            var day = OperatingHoursRules.GetDay(schedule, candidate.DayOfWeek);
+            if (day.IsOpen)
+            {
+                openDates.Add(candidate);
+            }
+        }
+
+        return openDates;
+    }
+
+    private async Task<string> BuildDateSelectionOptionsAsync(Guid tenantId, CancellationToken ct)
+    {
+        var today = BrazilTime.Today;
+        var tomorrow = today.AddDays(1);
+        var openDates = await GetNextOpenDatesAsync(tenantId, today, 3, ct);
+
+        if (openDates.Count == 0)
+        {
+            return "Digite a data desejada no formato *DD/MM*:";
+        }
+
+        var lines = openDates.Select((date, index) =>
+        {
+            var label = date == today
+                ? $"Hoje ({date:dd/MM})"
+                : date == tomorrow
+                    ? $"Amanhã ({date:dd/MM})"
+                    : $"{OperatingHoursRules.GetDayDisplayName(date.DayOfWeek)} ({date:dd/MM})";
+            return $"{index + 1} - {label}";
+        });
+
+        return string.Join("\n", lines) + "\n\nOu digite a data no formato *DD/MM*:";
+    }
+
+    private async Task<string> BuildNoSlotsMessageAsync(
+        Guid tenantId,
+        DateOnly targetDate,
+        Guid serviceId,
+        string vehicleSize,
+        CancellationToken ct)
+    {
+        var schedule = await GetOperatingHoursAsync(tenantId, ct);
+        var day = OperatingHoursRules.GetDay(schedule, targetDate.DayOfWeek);
+        var dayName = OperatingHoursRules.GetDayDisplayName(targetDate.DayOfWeek);
+
+        var header = !day.IsOpen
+            ? $"⚠️ Não funcionamos em *{dayName} ({targetDate:dd/MM})*."
+            : $"Infelizmente não há horários disponíveis para *{targetDate:dd/MM}* (expediente: *{OperatingHoursRules.FormatDayPeriods(day)}*).";
+
+        string? suggestion = null;
+        for (var offset = 1; offset <= 14; offset++)
+        {
+            var candidate = targetDate.AddDays(offset);
+            var candidateDay = OperatingHoursRules.GetDay(schedule, candidate.DayOfWeek);
+            if (!candidateDay.IsOpen)
+            {
+                continue;
+            }
+
+            var candidateSlots = await schedulingLookup.GetAvailableTimeSlotsAsync(
+                tenantId,
+                candidate,
+                serviceId,
+                vehicleSize,
+                ct);
+
+            if (candidateSlots.IsSuccess && candidateSlots.Value is { Count: > 0 } slots)
+            {
+                var candidateDayName = OperatingHoursRules.GetDayDisplayName(candidate.DayOfWeek);
+                var previewTimes = string.Join(", ", slots.Take(5).Select(s => s.StartTime.ToString("HH\\:mm")));
+                suggestion = $"\n\n📅 Próximo dia disponível: *{candidateDayName} ({candidate:dd/MM})* ({OperatingHoursRules.FormatDayPeriods(candidateDay)})\n" +
+                             $"🕒 Horários livres: {previewTimes}";
+                break;
+            }
+        }
+
+        return $"{header}{suggestion}\n\nPor favor, digite outra data no formato *DD/MM*:";
+    }
+
+    private async Task<Result> HandleOutsideOperatingHoursReplyAsync(
+        Guid tenantId,
+        ChatbotConversationSession session,
+        DateOnly targetDate,
+        string errorDescription,
+        bool isRescheduling,
+        CancellationToken ct)
+    {
+        var slotsResult = await schedulingLookup.GetAvailableTimeSlotsAsync(
+            tenantId,
+            targetDate,
+            session.SelectedServiceId!.Value,
+            session.SelectedVehicleSize!,
+            ct);
+
+        if (slotsResult.IsSuccess && slotsResult.Value is { Count: > 0 } slots)
+        {
+            session.MoveToStep(isRescheduling ? ChatbotStep.ReschedulingTimeSlot : ChatbotStep.SelectingTimeSlot);
+            var lines = slots.Select((s, i) => $"{i + 1} - {s.StartTime:HH\\:mm} ({s.AvailableBoxes} {(s.AvailableBoxes == 1 ? "vaga" : "vagas")})");
+            var reply = $"⏰ {errorDescription}\n\n" +
+                        $"🕒 *Horários disponíveis para {targetDate:dd/MM}:*\n\n" +
+                        string.Join("\n", lines) + "\n\n" +
+                        "Digite o *número do horário desejado*:";
+            return await SendBotReplyAsync(tenantId, session.CustomerPhone, reply, ct);
+        }
+
+        session.MoveToStep(isRescheduling ? ChatbotStep.ReschedulingDate : ChatbotStep.SelectingDate);
+        var noSlots = await BuildNoSlotsMessageAsync(
+            tenantId,
+            targetDate,
+            session.SelectedServiceId!.Value,
+            session.SelectedVehicleSize!,
+            ct);
+        return await SendBotReplyAsync(tenantId, session.CustomerPhone, $"⏰ {errorDescription}\n\n{noSlots}", ct);
     }
 
     private static bool IsConfirmKeyword(string text)
