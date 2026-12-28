@@ -1,0 +1,258 @@
+@namespace CarWashSaaS.Client.Components.Reports
+
+<section class="report-period-filter" aria-label="Filtro de período do relatório">
+    <div class="period-presets-row" role="group" aria-label="Atalhos de período">
+        @foreach (var option in PresetOptions)
+        {
+            var isActive = _activePreset == option.Preset;
+            <button type="button"
+                    class="period-preset-btn @(isActive ? "active" : "")"
+                    aria-pressed="@(isActive ? "true" : "false")"
+                    disabled="@Disabled"
+                    data-preset="@option.Preset"
+                    @onclick="() => SelectPresetAsync(option.Preset)">
+                @option.Label
+            </button>
+        }
+    </div>
+
+    <div class="period-controls-row">
+        <div class="period-inputs-group">
+            <label class="period-date-field">
+                <span class="period-field-label">Início</span>
+                <input type="date"
+                       class="period-date-input @(HasValidationError ? "input-invalid" : "")"
+                       aria-label="Data inicial"
+                       value="@_startDate.ToString("yyyy-MM-dd")"
+                       disabled="@Disabled"
+                       @onchange="HandleStartDateChanged" />
+            </label>
+
+            <span class="period-date-separator" aria-hidden="true">até</span>
+
+            <label class="period-date-field">
+                <span class="period-field-label">Fim</span>
+                <input type="date"
+                       class="period-date-input @(HasValidationError ? "input-invalid" : "")"
+                       aria-label="Data final"
+                       value="@_endDate.ToString("yyyy-MM-dd")"
+                       disabled="@Disabled"
+                       @onchange="HandleEndDateChanged" />
+            </label>
+
+            <button type="button"
+                    class="period-apply-btn"
+                    disabled="@(Disabled || HasValidationError)"
+                    @onclick="ApplyCurrentRangeAsync">
+                Aplicar
+            </button>
+        </div>
+
+        <div class="period-summary-chip" title="Período selecionado no horário de Brasília (UTC-03:00)">
+            <span class="period-summary-dates">@ReportFormatting.FormatDate(_startDate) — @ReportFormatting.FormatDate(_endDate)</span>
+            @if (!HasValidationError)
+            {
+                <span class="period-summary-days">@TotalDays @(TotalDays == 1 ? "dia" : "dias")</span>
+            }
+        </div>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_validationError))
+    {
+        <div class="period-validation-error" role="alert">
+            <svg class="period-error-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                <path fill-rule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm-.75-11.25a.75.75 0 011.5 0v4.5a.75.75 0 01-1.5 0v-4.5zm.75 8a1 1 0 100-2 1 1 0 000 2z" clip-rule="evenodd" />
+            </svg>
+            <span>@_validationError</span>
+        </div>
+    }
+</section>
+
+@code {
+    private static readonly (ReportFilterPreset Preset, string Label)[] PresetOptions =
+    [
+        (ReportFilterPreset.Today, "Hoje"),
+        (ReportFilterPreset.Last7Days, "7d"),
+        (ReportFilterPreset.Last30Days, "30d"),
+        (ReportFilterPreset.CurrentMonth, "Mês atual"),
+        (ReportFilterPreset.PreviousMonth, "Mês anterior"),
+        (ReportFilterPreset.Custom, "Personalizado")
+    ];
+
+    private DateOnly _startDate;
+    private DateOnly _endDate;
+    private ReportFilterPreset _activePreset = ReportFilterPreset.CurrentMonth;
+    private string? _validationError;
+    private bool _initialized;
+
+    [Parameter]
+    public DateOnly? StartDate { get; set; }
+
+    [Parameter]
+    public EventCallback<DateOnly> StartDateChanged { get; set; }
+
+    [Parameter]
+    public DateOnly? EndDate { get; set; }
+
+    [Parameter]
+    public EventCallback<DateOnly> EndDateChanged { get; set; }
+
+    [Parameter]
+    public ReportFilterPreset SelectedPreset { get; set; } = ReportFilterPreset.CurrentMonth;
+
+    [Parameter]
+    public EventCallback<ReportFilterPreset> SelectedPresetChanged { get; set; }
+
+    [Parameter]
+    public EventCallback<ReportPeriodSelection> OnPeriodChanged { get; set; }
+
+    [Parameter]
+    public int MaxRangeDays { get; set; } = 365;
+
+    [Parameter]
+    public bool Disabled { get; set; }
+
+    /// <summary>
+    /// Data de referência comercial. Quando omitida, utiliza <see cref="BrazilTime.Today"/> (UTC-03:00).
+    /// </summary>
+    [Parameter]
+    public DateOnly? ReferenceToday { get; set; }
+
+    private DateOnly EffectiveToday => ReferenceToday ?? BrazilTime.Today;
+
+    private int TotalDays => _endDate >= _startDate ? _endDate.DayNumber - _startDate.DayNumber + 1 : 0;
+
+    private bool HasValidationError => !string.IsNullOrWhiteSpace(_validationError);
+
+    protected override void OnParametersSet()
+    {
+        if (!_initialized)
+        {
+            _activePreset = SelectedPreset;
+            if (StartDate.HasValue && EndDate.HasValue)
+            {
+                _startDate = StartDate.Value;
+                _endDate = EndDate.Value;
+            }
+            else
+            {
+                var (start, end) = ReportFormatting.ResolvePresetRange(_activePreset, EffectiveToday);
+                _startDate = StartDate ?? start;
+                _endDate = EndDate ?? end;
+            }
+
+            _initialized = true;
+            ValidateDates();
+            return;
+        }
+
+        if (StartDate.HasValue && StartDate.Value != _startDate)
+        {
+            _startDate = StartDate.Value;
+        }
+
+        if (EndDate.HasValue && EndDate.Value != _endDate)
+        {
+            _endDate = EndDate.Value;
+        }
+
+        ValidateDates();
+    }
+
+    private async Task SelectPresetAsync(ReportFilterPreset preset)
+    {
+        _activePreset = preset;
+
+        if (preset == ReportFilterPreset.Custom)
+        {
+            ValidateDates();
+            if (SelectedPresetChanged.HasDelegate)
+            {
+                await SelectedPresetChanged.InvokeAsync(preset);
+            }
+            return;
+        }
+
+        var (start, end) = ReportFormatting.ResolvePresetRange(preset, EffectiveToday);
+        _startDate = start;
+        _endDate = end;
+        ValidateDates();
+
+        if (!HasValidationError)
+        {
+            await NotifySelectionAsync();
+        }
+    }
+
+    private void HandleStartDateChanged(ChangeEventArgs args)
+    {
+        if (DateOnly.TryParse(args.Value?.ToString(), out var parsed))
+        {
+            _startDate = parsed;
+            _activePreset = ReportFilterPreset.Custom;
+            ValidateDates();
+        }
+    }
+
+    private void HandleEndDateChanged(ChangeEventArgs args)
+    {
+        if (DateOnly.TryParse(args.Value?.ToString(), out var parsed))
+        {
+            _endDate = parsed;
+            _activePreset = ReportFilterPreset.Custom;
+            ValidateDates();
+        }
+    }
+
+    private async Task ApplyCurrentRangeAsync()
+    {
+        ValidateDates();
+        if (HasValidationError)
+        {
+            return;
+        }
+
+        await NotifySelectionAsync();
+    }
+
+    private async Task NotifySelectionAsync()
+    {
+        if (StartDateChanged.HasDelegate)
+        {
+            await StartDateChanged.InvokeAsync(_startDate);
+        }
+
+        if (EndDateChanged.HasDelegate)
+        {
+            await EndDateChanged.InvokeAsync(_endDate);
+        }
+
+        if (SelectedPresetChanged.HasDelegate)
+        {
+            await SelectedPresetChanged.InvokeAsync(_activePreset);
+        }
+
+        if (OnPeriodChanged.HasDelegate)
+        {
+            await OnPeriodChanged.InvokeAsync(new ReportPeriodSelection(_startDate, _endDate, _activePreset));
+        }
+    }
+
+    private void ValidateDates()
+    {
+        if (_startDate > _endDate)
+        {
+            _validationError = "A data inicial não pode ser posterior à data final.";
+            return;
+        }
+
+        var totalDays = _endDate.DayNumber - _startDate.DayNumber + 1;
+        if (totalDays > MaxRangeDays)
+        {
+            _validationError = $"O intervalo selecionado ({totalDays} dias) excede o limite máximo de {MaxRangeDays} dias.";
+            return;
+        }
+
+        _validationError = null;
+    }
+}

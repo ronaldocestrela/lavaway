@@ -1,0 +1,313 @@
+@namespace CarWashSaaS.Client.Components.Reports
+@using System.Globalization
+
+<section class="report-chart-card">
+    <header class="chart-card-header">
+        <div class="chart-heading-copy">
+            @if (!string.IsNullOrWhiteSpace(Title))
+            {
+                <h3 class="chart-title">@Title</h3>
+            }
+            @if (!string.IsNullOrWhiteSpace(Subtitle))
+            {
+                <p class="chart-subtitle">@Subtitle</p>
+            }
+        </div>
+
+        <div class="chart-legend" aria-label="Legenda do gráfico">
+            <span class="legend-item">
+                <span class="legend-swatch" style="background: @PrimaryColor;"></span>
+                <span>@PrimarySeriesLabel</span>
+            </span>
+            @if (HasSecondarySeries)
+            {
+                <span class="legend-item">
+                    <span class="legend-swatch" style="background: @SecondaryColor;"></span>
+                    <span>@SecondarySeriesLabel</span>
+                </span>
+            }
+        </div>
+    </header>
+
+    @if (Points is null || Points.Count == 0)
+    {
+        <div class="chart-empty-state" role="status">
+            <span>@EmptyMessage</span>
+        </div>
+    }
+    else
+    {
+        <div class="chart-svg-wrapper">
+            <svg class="time-series-svg"
+                 viewBox="0 0 640 240"
+                 preserveAspectRatio="xMidYMid meet"
+                 role="img"
+                 aria-label="@(string.IsNullOrWhiteSpace(Title) ? "Gráfico de evolução diária" : Title)">
+
+                @* Linhas de grade horizontais *@
+                @for (var i = 0; i <= GridSteps; i++)
+                {
+                    var ratio = (double)i / GridSteps;
+                    var y = PlotTop + PlotHeight - (ratio * PlotHeight);
+                    var tickValue = MaxValue * (decimal)ratio;
+                    <g>
+                        <line x1="@F(PlotLeft)"
+                              y1="@F(y)"
+                              x2="@F(PlotRight)"
+                              y2="@F(y)"
+                              class="chart-grid-line" />
+                        <text x="@F(PlotLeft - 8)"
+                              y="@F(y + 4)"
+                              text-anchor="end"
+                              class="chart-axis-label">
+                            @ReportFormatting.FormatCompactAxis(tickValue, ValueFormat)
+                        </text>
+                    </g>
+                }
+
+                @if (Mode == ReportTimeSeriesMode.Bar)
+                {
+                    var count = Points.Count;
+                    var slotWidth = PlotWidth / Math.Max(count, 1);
+                    var groupWidth = Math.Min(slotWidth * 0.72, HasSecondarySeries ? 36d : 28d);
+                    var singleBarWidth = HasSecondarySeries ? Math.Max(4d, (groupWidth - 3d) / 2d) : Math.Max(6d, groupWidth);
+
+                    for (var i = 0; i < count; i++)
+                    {
+                        var point = Points[i];
+                        var centerX = PlotLeft + (slotWidth * i) + (slotWidth / 2d);
+                        var primaryHeight = CalculateBarHeight(point.PrimaryValue);
+                        var primaryY = PlotBottom - primaryHeight;
+                        var primaryX = HasSecondarySeries ? centerX - singleBarWidth - 1.5d : centerX - (singleBarWidth / 2d);
+                        var primaryTooltip = BuildTooltip(point, PrimarySeriesLabel, point.PrimaryValue);
+
+                        <rect x="@F(primaryX)"
+                              y="@F(primaryY)"
+                              width="@F(singleBarWidth)"
+                              height="@F(Math.Max(primaryHeight, 1d))"
+                              rx="3"
+                              fill="@PrimaryColor"
+                              class="chart-bar chart-bar-primary">
+                            <title>@primaryTooltip</title>
+                        </rect>
+
+                        if (HasSecondarySeries && point.SecondaryValue.HasValue)
+                        {
+                            var secondaryHeight = CalculateBarHeight(point.SecondaryValue.Value);
+                            var secondaryY = PlotBottom - secondaryHeight;
+                            var secondaryX = centerX + 1.5d;
+                            var secondaryTooltip = BuildTooltip(point, SecondarySeriesLabel, point.SecondaryValue.Value);
+
+                            <rect x="@F(secondaryX)"
+                                  y="@F(secondaryY)"
+                                  width="@F(singleBarWidth)"
+                                  height="@F(Math.Max(secondaryHeight, 1d))"
+                                  rx="3"
+                                  fill="@SecondaryColor"
+                                  class="chart-bar chart-bar-secondary">
+                                <title>@secondaryTooltip</title>
+                            </rect>
+                        }
+                    }
+                }
+                else
+                {
+                    <polygon points="@BuildAreaPoints()"
+                             fill="@PrimaryColor"
+                             fill-opacity="0.12"
+                             class="chart-area-primary" />
+
+                    <polyline points="@BuildLinePoints(p => p.PrimaryValue)"
+                              fill="none"
+                              stroke="@PrimaryColor"
+                              stroke-width="2.5"
+                              stroke-linecap="round"
+                              stroke-linejoin="round"
+                              class="chart-line-primary" />
+
+                    @if (HasSecondarySeries)
+                    {
+                        <polyline points="@BuildLinePoints(p => p.SecondaryValue ?? 0m)"
+                                  fill="none"
+                                  stroke="@SecondaryColor"
+                                  stroke-width="2"
+                                  stroke-dasharray="4 3"
+                                  stroke-linecap="round"
+                                  stroke-linejoin="round"
+                                  class="chart-line-secondary" />
+                    }
+
+                    @for (var i = 0; i < Points.Count; i++)
+                    {
+                        var point = Points[i];
+                        var x = GetPointX(i);
+                        var y = PlotBottom - CalculateBarHeight(point.PrimaryValue);
+                        var tooltip = BuildTooltip(point, PrimarySeriesLabel, point.PrimaryValue);
+
+                        <circle cx="@F(x)"
+                                cy="@F(y)"
+                                r="3.5"
+                                fill="#ffffff"
+                                stroke="@PrimaryColor"
+                                stroke-width="2"
+                                class="chart-dot">
+                            <title>@tooltip</title>
+                        </circle>
+                    }
+                }
+
+                @* Rótulos do eixo X com espaçamento automático *@
+                @for (var i = 0; i < Points.Count; i++)
+                {
+                    if (!ShouldRenderXLabel(i))
+                    {
+                        continue;
+                    }
+
+                    var x = Mode == ReportTimeSeriesMode.Bar
+                        ? PlotLeft + ((PlotWidth / Points.Count) * i) + (PlotWidth / Points.Count / 2d)
+                        : GetPointX(i);
+
+                    <g>
+                        <text x="@F(x)"
+                              y="@F(PlotBottom + 18)"
+                              text-anchor="middle"
+                              class="chart-axis-label">
+                            @Points[i].Label
+                        </text>
+                    </g>
+                }
+            </svg>
+        </div>
+    }
+</section>
+
+@code {
+    private const double PlotLeft = 66d;
+    private const double PlotRight = 622d;
+    private const double PlotTop = 14d;
+    private const double PlotBottom = 204d;
+    private const double PlotWidth = PlotRight - PlotLeft;
+    private const double PlotHeight = PlotBottom - PlotTop;
+    private const int GridSteps = 4;
+
+    [Parameter]
+    public string Title { get; set; } = string.Empty;
+
+    [Parameter]
+    public string? Subtitle { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<ReportTimeSeriesPoint>? Points { get; set; }
+
+    [Parameter]
+    public ReportTimeSeriesMode Mode { get; set; } = ReportTimeSeriesMode.Bar;
+
+    [Parameter]
+    public ReportKpiFormat ValueFormat { get; set; } = ReportKpiFormat.Currency;
+
+    [Parameter]
+    public string PrimarySeriesLabel { get; set; } = "Entradas";
+
+    [Parameter]
+    public string SecondarySeriesLabel { get; set; } = "Saídas";
+
+    [Parameter]
+    public string PrimaryColor { get; set; } = "#10b981";
+
+    [Parameter]
+    public string SecondaryColor { get; set; } = "#df705d";
+
+    [Parameter]
+    public string EmptyMessage { get; set; } = "Sem dados para o período selecionado.";
+
+    private bool HasSecondarySeries => Points is not null && Points.Any(p => p.SecondaryValue.HasValue);
+
+    private decimal MaxValue
+    {
+        get
+        {
+            if (Points is null || Points.Count == 0)
+            {
+                return 1m;
+            }
+
+            var maxPrimary = Points.Max(p => Math.Max(0m, p.PrimaryValue));
+            var maxSecondary = Points.Max(p => Math.Max(0m, p.SecondaryValue ?? 0m));
+            var max = Math.Max(maxPrimary, maxSecondary);
+            return max > 0m ? max : 1m;
+        }
+    }
+
+    private double CalculateBarHeight(decimal value)
+    {
+        if (value <= 0m || MaxValue <= 0m)
+        {
+            return 0d;
+        }
+
+        return (double)(value / MaxValue) * PlotHeight;
+    }
+
+    private double GetPointX(int index)
+    {
+        if (Points is null || Points.Count <= 1)
+        {
+            return PlotLeft + (PlotWidth / 2d);
+        }
+
+        var step = PlotWidth / (Points.Count - 1);
+        return PlotLeft + (step * index);
+    }
+
+    private string BuildLinePoints(Func<ReportTimeSeriesPoint, decimal> selector)
+    {
+        if (Points is null || Points.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        return string.Join(' ', Points.Select((point, index) =>
+        {
+            var x = GetPointX(index);
+            var y = PlotBottom - CalculateBarHeight(selector(point));
+            return $"{F(x)},{F(y)}";
+        }));
+    }
+
+    private string BuildAreaPoints()
+    {
+        if (Points is null || Points.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var linePoints = BuildLinePoints(p => p.PrimaryValue);
+        var lastX = GetPointX(Points.Count - 1);
+        var firstX = GetPointX(0);
+        return $"{linePoints} {F(lastX)},{F(PlotBottom)} {F(firstX)},{F(PlotBottom)}";
+    }
+
+    private bool ShouldRenderXLabel(int index)
+    {
+        if (Points is null || Points.Count <= 8)
+        {
+            return true;
+        }
+
+        var step = (int)Math.Ceiling(Points.Count / 7d);
+        return index % step == 0 || index == Points.Count - 1;
+    }
+
+    private string BuildTooltip(ReportTimeSeriesPoint point, string seriesLabel, decimal value)
+    {
+        if (!string.IsNullOrWhiteSpace(point.Tooltip))
+        {
+            return point.Tooltip;
+        }
+
+        return $"{point.Label} · {seriesLabel}: {ReportFormatting.FormatValue(value, ValueFormat)}";
+    }
+
+    private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}

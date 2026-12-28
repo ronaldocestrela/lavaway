@@ -1,0 +1,231 @@
+@namespace CarWashSaaS.Client.Components.Reports
+@using System.Globalization
+
+<section class="report-distribution-card">
+    <header class="distribution-header">
+        <div class="distribution-heading">
+            @if (!string.IsNullOrWhiteSpace(Title))
+            {
+                <h3 class="distribution-title">@Title</h3>
+            }
+            @if (!string.IsNullOrWhiteSpace(Subtitle))
+            {
+                <p class="distribution-subtitle">@Subtitle</p>
+            }
+        </div>
+
+        @if (AllowModeToggle && HasData)
+        {
+            <div class="distribution-mode-toggle" role="group" aria-label="Alternar tipo de gráfico">
+                <button type="button"
+                        class="mode-btn @(_currentMode == ReportDistributionMode.HorizontalBars ? "active" : "")"
+                        aria-pressed="@(_currentMode == ReportDistributionMode.HorizontalBars ? "true" : "false")"
+                        @onclick="() => _currentMode = ReportDistributionMode.HorizontalBars">
+                    Barras
+                </button>
+                <button type="button"
+                        class="mode-btn @(_currentMode == ReportDistributionMode.Donut ? "active" : "")"
+                        aria-pressed="@(_currentMode == ReportDistributionMode.Donut ? "true" : "false")"
+                        @onclick="() => _currentMode = ReportDistributionMode.Donut">
+                    Rosca
+                </button>
+            </div>
+        }
+    </header>
+
+    @if (!HasData)
+    {
+        <div class="distribution-empty-state" role="status">
+            <span>@EmptyMessage</span>
+        </div>
+    }
+    else if (_currentMode == ReportDistributionMode.Donut)
+    {
+        <div class="donut-layout">
+            <div class="donut-svg-box">
+                <svg class="donut-svg"
+                     viewBox="0 0 180 180"
+                     role="img"
+                     aria-label="@(string.IsNullOrWhiteSpace(Title) ? "Gráfico de distribuição em rosca" : Title)">
+                    <circle cx="90"
+                            cy="90"
+                            r="@F(DonutRadius)"
+                            fill="none"
+                            stroke="#eef3ef"
+                            stroke-width="22" />
+
+                    @{
+                        var cumulativeOffset = 0d;
+                    }
+                    @for (var i = 0; i < Items!.Count; i++)
+                    {
+                        var item = Items[i];
+                        var share = GetSharePercentage(item);
+                        var segmentLength = (double)(share / 100m) * DonutCircumference;
+                        var dashArray = $"{F(segmentLength)} {F(Math.Max(0d, DonutCircumference - segmentLength))}";
+                        var dashOffset = -cumulativeOffset;
+                        cumulativeOffset += segmentLength;
+                        var color = ResolveColor(item, i);
+
+                        <circle cx="90"
+                                cy="90"
+                                r="@F(DonutRadius)"
+                                fill="none"
+                                stroke="@color"
+                                stroke-width="22"
+                                stroke-dasharray="@dashArray"
+                                stroke-dashoffset="@F(dashOffset)"
+                                transform="rotate(-90 90 90)"
+                                class="donut-segment">
+                            <title>@item.Label: @ReportFormatting.FormatValue(item.Value, ValueFormat) (@share.ToString("N1", ReportFormatting.PtBr)%)</title>
+                        </circle>
+                    }
+                </svg>
+
+                <div class="donut-center">
+                    <span class="donut-center-label">@TotalLabel</span>
+                    <strong class="donut-center-value">@ReportFormatting.FormatValue(TotalValue, ValueFormat)</strong>
+                </div>
+            </div>
+
+            <ul class="distribution-legend-list">
+                @for (var i = 0; i < Items!.Count; i++)
+                {
+                    var item = Items[i];
+                    var share = GetSharePercentage(item);
+                    var color = ResolveColor(item, i);
+
+                    <li class="distribution-legend-row">
+                        <span class="legend-dot" style="background: @color;"></span>
+                        <div class="legend-text">
+                            <span class="legend-name">@item.Label</span>
+                            @if (item.Count.HasValue)
+                            {
+                                <span class="legend-count">@item.Count.Value @(item.Count.Value == 1 ? "item" : "itens")</span>
+                            }
+                        </div>
+                        <div class="legend-metrics">
+                            <strong>@ReportFormatting.FormatValue(item.Value, ValueFormat)</strong>
+                            <span class="legend-share">@share.ToString("N1", ReportFormatting.PtBr)%</span>
+                        </div>
+                    </li>
+                }
+            </ul>
+        </div>
+    }
+    else
+    {
+        <ul class="bars-list" role="list" aria-label="@(string.IsNullOrWhiteSpace(Title) ? "Distribuição por categoria" : Title)">
+            @for (var i = 0; i < Items!.Count; i++)
+            {
+                var item = Items[i];
+                var share = GetSharePercentage(item);
+                var widthPercent = Math.Clamp((double)share, 0d, 100d);
+                var color = ResolveColor(item, i);
+
+                <li class="bar-row">
+                    <div class="bar-row-top">
+                        <span class="bar-label-group">
+                            <span class="legend-dot" style="background: @color;"></span>
+                            <span class="bar-label">@item.Label</span>
+                            @if (item.Count.HasValue)
+                            {
+                                <span class="bar-count">(@item.Count.Value)</span>
+                            }
+                        </span>
+                        <span class="bar-value-group">
+                            <strong class="bar-value">@ReportFormatting.FormatValue(item.Value, ValueFormat)</strong>
+                            <span class="bar-share">@share.ToString("N1", ReportFormatting.PtBr)%</span>
+                        </span>
+                    </div>
+                    <div class="bar-track" aria-hidden="true">
+                        <div class="bar-fill" style="width: @F(widthPercent)%; background: @color;"></div>
+                    </div>
+                </li>
+            }
+        </ul>
+    }
+</section>
+
+@code {
+    private const double DonutRadius = 64d;
+    private const double DonutCircumference = 2d * Math.PI * DonutRadius;
+
+    private static readonly string[] DefaultPalette =
+    [
+        "#10b981",
+        "#17332c",
+        "#84cc16",
+        "#3b82f6",
+        "#f59e0b",
+        "#df705d",
+        "#8b5cf6"
+    ];
+
+    private ReportDistributionMode _currentMode = ReportDistributionMode.HorizontalBars;
+    private bool _modeInitialized;
+
+    [Parameter]
+    public string Title { get; set; } = string.Empty;
+
+    [Parameter]
+    public string? Subtitle { get; set; }
+
+    [Parameter]
+    public IReadOnlyList<ReportDistributionItem>? Items { get; set; }
+
+    [Parameter]
+    public ReportDistributionMode Mode { get; set; } = ReportDistributionMode.HorizontalBars;
+
+    [Parameter]
+    public bool AllowModeToggle { get; set; } = true;
+
+    [Parameter]
+    public ReportKpiFormat ValueFormat { get; set; } = ReportKpiFormat.Currency;
+
+    [Parameter]
+    public string TotalLabel { get; set; } = "Total";
+
+    [Parameter]
+    public string EmptyMessage { get; set; } = "Sem movimentações para exibir no período.";
+
+    private bool HasData => Items is not null && Items.Count > 0;
+
+    private decimal TotalValue => Items is null ? 0m : Items.Sum(i => Math.Max(0m, i.Value));
+
+    protected override void OnParametersSet()
+    {
+        if (!_modeInitialized)
+        {
+            _currentMode = Mode;
+            _modeInitialized = true;
+        }
+    }
+
+    private decimal GetSharePercentage(ReportDistributionItem item)
+    {
+        if (item.Percentage.HasValue)
+        {
+            return Math.Clamp(item.Percentage.Value, 0m, 100m);
+        }
+
+        if (TotalValue <= 0m || item.Value <= 0m)
+        {
+            return 0m;
+        }
+
+        return Math.Round((item.Value / TotalValue) * 100m, 1, MidpointRounding.AwayFromZero);
+    }
+
+    private static string ResolveColor(ReportDistributionItem item, int index)
+    {
+        if (!string.IsNullOrWhiteSpace(item.Color))
+        {
+            return item.Color;
+        }
+
+        return DefaultPalette[index % DefaultPalette.Length];
+    }
+
+    private static string F(double value) => value.ToString("0.##", CultureInfo.InvariantCulture);
+}
