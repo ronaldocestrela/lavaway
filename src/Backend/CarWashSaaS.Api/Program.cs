@@ -1,4 +1,5 @@
 using System.Text;
+using CarWashSaaS.Api.Authentication;
 using CarWashSaaS.Api.Endpoints;
 using CarWashSaaS.Api.Hubs;
 using CarWashSaaS.Api.Logging;
@@ -315,87 +316,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             OnMessageReceived = CarWashSaaS.Api.Authentication.JwtQueryTokenEvents.HandleMessageReceivedAsync
         };
     });
-builder.Services.AddAuthorization(options =>
-{
-    options.AddPolicy(AuthorizationPolicyNames.Administrator,
-        policy => policy.RequireAssertion(ctx =>
-            ctx.User.IsInRole(ShopRole.Administrator.ToString()) ||
-            ctx.User.HasClaim("permission", nameof(ShopPermission.ConfigureStore))));
-
-    options.AddPolicy(AuthorizationPolicyNames.Receptionist,
-        policy => policy.RequireAssertion(ctx =>
-            ctx.User.IsInRole(ShopRole.Administrator.ToString()) ||
-            ctx.User.IsInRole(ShopRole.Receptionist.ToString()) ||
-            ctx.User.HasClaim("permission", nameof(ShopPermission.CreateWorkOrders)) ||
-            ctx.User.HasClaim("permission", nameof(ShopPermission.ManageCashier)) ||
-            ctx.User.HasClaim("permission", nameof(ShopPermission.ManageWorkOrders))));
-
-    options.AddPolicy(AuthorizationPolicyNames.Operator,
-        policy => policy.RequireAssertion(ctx =>
-            ctx.User.IsInRole(ShopRole.Administrator.ToString()) ||
-            ctx.User.IsInRole(ShopRole.Receptionist.ToString()) ||
-            ctx.User.IsInRole(ShopRole.Operator.ToString()) ||
-            ctx.User.HasClaim("permission", nameof(ShopPermission.UpdateWorkOrderStatus))));
-
-    options.AddPolicy(AuthorizationPolicyNames.CreateWorkOrders,
-        policy => policy.RequireAssertion(ctx =>
-            ctx.User.IsInRole(ShopRole.Administrator.ToString()) ||
-            ctx.User.IsInRole(ShopRole.Receptionist.ToString()) ||
-            ctx.User.HasClaim("permission", nameof(ShopPermission.CreateWorkOrders)) ||
-            ctx.User.HasClaim("permission", nameof(ShopPermission.ManageWorkOrders))));
-
-    options.AddPolicy(AuthorizationPolicyNames.ViewCustomers,
-        policy => policy.RequireAssertion(ctx =>
-            ctx.User.IsInRole(ShopRole.Administrator.ToString()) ||
-            ctx.User.IsInRole(ShopRole.Receptionist.ToString()) ||
-            ctx.User.IsInRole(ShopRole.Operator.ToString()) ||
-            ctx.User.HasClaim("permission", nameof(ShopPermission.ViewCustomers)) ||
-            ctx.User.HasClaim("permission", nameof(ShopPermission.ManageCustomers))));
-
-    options.AddPolicy(AuthorizationPolicyNames.UpdateWorkOrderStatus,
-        policy => policy.RequireAssertion(ctx =>
-            ctx.User.IsInRole(ShopRole.Administrator.ToString()) ||
-            ctx.User.IsInRole(ShopRole.Receptionist.ToString()) ||
-            ctx.User.IsInRole(ShopRole.Operator.ToString()) ||
-            ctx.User.HasClaim("permission", nameof(ShopPermission.UpdateWorkOrderStatus)) ||
-            ctx.User.HasClaim("permission", nameof(ShopPermission.ManageWorkOrders))));
-
-    options.AddPolicy(AuthorizationPolicyNames.ManageRoles,
-        policy => policy.RequireAssertion(ctx =>
-            ctx.User.IsInRole(ShopRole.Administrator.ToString()) ||
-            ctx.User.HasClaim("permission", nameof(ShopPermission.ManageRoles)) ||
-            ctx.User.HasClaim("permission", nameof(ShopPermission.ManageUsers))));
-
-    options.AddPolicy(AuthorizationPolicyNames.ManageCashier,
-        policy => policy.RequireAssertion(ctx =>
-            ctx.User.IsInRole(ShopRole.Administrator.ToString()) ||
-            ctx.User.IsInRole(ShopRole.Receptionist.ToString()) ||
-            ctx.User.HasClaim("permission", nameof(ShopPermission.ManageCashier))));
-
-    options.AddPolicy(AuthorizationPolicyNames.ManageServices,
-        policy => policy.RequireAssertion(ctx =>
-            ctx.User.IsInRole(ShopRole.Administrator.ToString()) ||
-            ctx.User.HasClaim("permission", nameof(ShopPermission.ManageServices))));
-
-    options.AddPolicy(PlatformAuthorizationPolicyNames.PlatformSuperAdmin,
-        policy => policy.RequireRole(PlatformRole.SuperAdmin.ToString()));
-    options.AddPolicy(PlatformAuthorizationPolicyNames.PlatformSupport,
-        policy => policy.RequireRole(PlatformRole.PlatformSupport.ToString(), PlatformRole.SuperAdmin.ToString()));
-    options.AddPolicy(PlatformAuthorizationPolicyNames.PlatformBillingAdmin,
-        policy => policy.RequireRole(PlatformRole.PlatformBillingAdmin.ToString(), PlatformRole.SuperAdmin.ToString()));
-    options.AddPolicy(PlatformAuthorizationPolicyNames.PlatformAuditor,
-        policy => policy.RequireRole(PlatformRole.PlatformAuditor.ToString(), PlatformRole.SuperAdmin.ToString()));
-    options.AddPolicy(PlatformAuthorizationPolicyNames.PlatformUser,
-        policy => policy.RequireRole(
-            PlatformRole.SuperAdmin.ToString(),
-            PlatformRole.PlatformSupport.ToString(),
-            PlatformRole.PlatformBillingAdmin.ToString(),
-            PlatformRole.PlatformAuditor.ToString()));
-
-    options.FallbackPolicy = new AuthorizationPolicyBuilder()
-        .RequireAuthenticatedUser()
-        .Build();
-});
+builder.Services.AddAuthorization(AuthorizationPolicyConfiguration.ConfigurePolicies);
 builder.Services.AddCors(options => options.AddPolicy("Client", policy =>
 {
     if (allowedOrigins.Length > 0 && !allowedOrigins.Contains("*"))

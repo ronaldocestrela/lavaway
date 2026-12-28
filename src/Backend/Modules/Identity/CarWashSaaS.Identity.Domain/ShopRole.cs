@@ -7,6 +7,14 @@ public enum ShopRole
     Operator
 }
 
+public enum ShopReportAccessLevel
+{
+    None,
+    OwnProductionOnly,
+    OperationalLimited,
+    FullManagerial
+}
+
 public enum ShopPermission
 {
     ConfigureStore,
@@ -35,6 +43,10 @@ public static class AuthorizationPolicyNames
     public const string ManageRoles = "ManageRolesPolicy";
     public const string ManageCashier = "ManageCashierPolicy";
     public const string ManageServices = "ManageServicesPolicy";
+    public const string ViewReports = "ViewReportsPolicy";
+    public const string ViewOperationalReports = "ViewOperationalReportsPolicy";
+    public const string ViewFinancialReports = "ViewFinancialReportsPolicy";
+    public const string ExportReports = "ExportReportsPolicy";
 }
 
 public static class ShopRolePermissions
@@ -83,4 +95,15 @@ public static class ShopRolePermissions
     {
         return GetPermissions(role).Contains(permission);
     }
+
+    public static ShopReportAccessLevel GetReportAccessLevel(ShopRole role) => role switch
+    {
+        ShopRole.Administrator => ShopReportAccessLevel.FullManagerial,
+        ShopRole.Receptionist => ShopReportAccessLevel.OperationalLimited,
+        ShopRole.Operator => ShopReportAccessLevel.OwnProductionOnly,
+        _ => ShopReportAccessLevel.None
+    };
+
+    public static bool CanExportReports(ShopRole role) =>
+        GetReportAccessLevel(role) == ShopReportAccessLevel.FullManagerial;
 }
