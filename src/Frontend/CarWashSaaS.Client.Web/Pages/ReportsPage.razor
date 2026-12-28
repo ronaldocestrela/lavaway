@@ -1,0 +1,686 @@
+@page "/reports"
+@attribute [Authorize(Roles = "Administrator,Receptionist,Operator")]
+@inject ReportsApiClient ReportsClient
+@inject CashierApiClient CashierClient
+@inject AuthenticationStateProvider AuthStateProvider
+@inject IToastService Toast
+
+<PageTitle>Relatórios · Lava Aê</PageTitle>
+
+<div class="reports-page">
+    <PageHeading Eyebrow="INTELIGÊNCIA GERENCIAL"
+                 Title="Relatórios"
+                 Subtitle="@PageSubtitle">
+        <Actions>
+            @if (_isAdministrator)
+            {
+                <ReportExportMenu OnExportCsv="HandleExportCsvAsync"
+                                  OnExportPdf="HandleExportPdfAsync"
+                                  Disabled="_isLoading" />
+            }
+        </Actions>
+    </PageHeading>
+
+    @* Hub de Relatórios preparado para expansão futura (R5) *@
+    <div class="hub-selector-bar" role="tablist" aria-label="Relatórios disponíveis">
+        @if (_isOperatorOnly)
+        {
+            <button type="button" class="hub-tab active" role="tab" aria-selected="true">
+                Minhas Comissões &amp; Produção
+            </button>
+        }
+        else
+        {
+            <button type="button" class="hub-tab active" role="tab" aria-selected="true">
+                Financeiro &amp; Fluxo de Caixa
+            </button>
+        }
+    </div>
+
+    <div class="reports-filter-section">
+        <ReportPeriodFilter StartDate="_startDate"
+                            EndDate="_endDate"
+                            SelectedPreset="_selectedPreset"
+                            Disabled="_isLoading"
+                            OnPeriodChanged="HandlePeriodChangedAsync" />
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="reports-alert-error" role="alert">
+            <span>@_errorMessage</span>
+            <button type="button" class="btn-retry" @onclick="ReloadCurrentReportAsync">Tentar novamente</button>
+        </div>
+    }
+
+    @if (_isLoading)
+    {
+        <div class="reports-loading-state" role="status" aria-live="polite">
+            <div class="spinner" aria-hidden="true"></div>
+            <p>Carregando dados do relatório...</p>
+        </div>
+    }
+    else if (_isOperatorOnly)
+    {
+        @* Visão dedicada do Operador: Própria Produção & Comissões *@
+        <section class="operator-report-section" aria-label="Minhas comissões e produção">
+            @if (_operatorCommissionReport is null)
+            {
+                <div class="empty-state">
+                    <h3>Sem dados de comissão</h3>
+                    <p>Não foi possível carregar sua produção no período selecionado.</p>
+                </div>
+            }
+            else
+            {
+                <div class="kpi-grid kpi-grid-3">
+                    <ReportKpiCard Title="Serviços Executados"
+                                   NumericValue="@_operatorCommissionReport.TotalServicesCount"
+                                   ValueFormat="ReportKpiFormat.Integer"
+                                   Tooltip="Quantidade de serviços concluídos atribuídos a você no período." />
+                    <ReportKpiCard Title="Volume Faturado"
+                                   NumericValue="@_operatorCommissionReport.TotalRevenue"
+                                   ValueFormat="ReportKpiFormat.Currency"
+                                   Tooltip="Valor total dos serviços executados no período." />
+                    <ReportKpiCard Title="Minhas Comissões"
+                                   NumericValue="@_operatorCommissionReport.TotalCommission"
+                                   ValueFormat="ReportKpiFormat.Currency"
+                                   Highlight="true"
+                                   Tooltip="Valor estimado de comissão conforme a regra vigente." />
+                </div>
+
+                var operatorItems = _operatorCommissionReport.Collaborators
+                    .SelectMany(c => c.Items)
+                    .OrderByDescending(i => i.CompletedAtUtc)
+                    .ToList();
+
+                @if (operatorItems.Count == 0)
+                {
+                    <div class="empty-state">
+                        <h3>Nenhum serviço comissionado no período</h3>
+                        <p>Quando você concluir Ordens de Serviço com regra de comissão ativa, elas aparecerão aqui.</p>
+                    </div>
+                }
+                else
+                {
+                    <div class="section-panel">
+                        <div class="section-panel-header">
+                            <h3>Detalhamento da Produção</h3>
+                            <span class="section-count">@operatorItems.Count @(operatorItems.Count == 1 ? "serviço" : "serviços")</span>
+                        </div>
+                        <div class="table-container">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Data/Hora (Brasília)</th>
+                                        <th>Placa</th>
+                                        <th>Cliente</th>
+                                        <th>Serviço</th>
+                                        <th class="text-right">Valor Serviço</th>
+                                        <th class="text-right">%</th>
+                                        <th class="text-right">Comissão</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var item in operatorItems)
+                                    {
+                                        <tr>
+                                            <td class="mono">@item.CompletedAtUtc.ToBrazilTime().ToString("dd/MM/yyyy HH:mm", ReportFormatting.PtBr)</td>
+                                            <td class="mono font-bold">@item.LicensePlate</td>
+                                            <td>@item.CustomerName</td>
+                                            <td>@item.ServiceName</td>
+                                            <td class="text-right mono">@ReportFormatting.FormatValue(item.ServiceAmount, ReportKpiFormat.Currency)</td>
+                                            <td class="text-right mono">@ReportFormatting.FormatValue(item.CommissionPercentage, ReportKpiFormat.Percentage)</td>
+                                            <td class="text-right mono font-bold text-success">@ReportFormatting.FormatValue(item.CommissionAmount, ReportKpiFormat.Currency)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                }
+            }
+        </section>
+    }
+    else if (_summary is not null)
+    {
+        @if (!_isAdministrator || !_summary.IsManagerialView)
+        {
+            <div class="operational-scope-banner" role="note">
+                <strong>Visão Operacional:</strong> exibindo movimentações e fechamentos recentes do caixa. Consolidados gerenciais, comissões e exportações são exclusivos do perfil Administrador.
+            </div>
+        }
+
+        @* Linha 1: Fluxo de Caixa *@
+        <section class="report-block" aria-label="Indicadores de Fluxo de Caixa">
+            <h2 class="block-heading">Fluxo de Caixa</h2>
+            <div class="kpi-grid kpi-grid-5">
+                <ReportKpiCard Title="Receita Bruta"
+                               NumericValue="@_summary.TotalIncome.CurrentValue"
+                               ValueFormat="ReportKpiFormat.Currency"
+                               DeltaPercentage="@(_showManagerialDetails ? _summary.TotalIncome.DeltaPercentage : null)"
+                               Subtitle="@($"{_summary.IncomeTransactionsCount.CurrentValue:N0} entradas")"
+                               Tooltip="Total de entradas recebidas no caixa durante o período selecionado." />
+
+                <ReportKpiCard Title="Ticket Médio"
+                               NumericValue="@_summary.AverageTicket.CurrentValue"
+                               ValueFormat="ReportKpiFormat.Currency"
+                               DeltaPercentage="@(_showManagerialDetails ? _summary.AverageTicket.DeltaPercentage : null)"
+                               Tooltip="Receita bruta dividida pela quantidade de entradas no período." />
+
+                <ReportKpiCard Title="Suprimentos"
+                               NumericValue="@_summary.TotalSupplies.CurrentValue"
+                               ValueFormat="ReportKpiFormat.Currency"
+                               DeltaPercentage="@(_showManagerialDetails ? _summary.TotalSupplies.DeltaPercentage : null)"
+                               Tooltip="Reforços manuais de troco ou aportes lançados no caixa." />
+
+                <ReportKpiCard Title="Sangrias"
+                               NumericValue="@_summary.TotalBleeds.CurrentValue"
+                               ValueFormat="ReportKpiFormat.Currency"
+                               DeltaPercentage="@(_showManagerialDetails ? _summary.TotalBleeds.DeltaPercentage : null)"
+                               InvertDeltaColors="true"
+                               Tooltip="Retiradas ou despesas pagas diretamente pelo caixa." />
+
+                <ReportKpiCard Title="Saldo de Caixa"
+                               NumericValue="@_summary.NetCashFlow.CurrentValue"
+                               ValueFormat="ReportKpiFormat.Currency"
+                               DeltaPercentage="@(_showManagerialDetails ? _summary.NetCashFlow.DeltaPercentage : null)"
+                               Highlight="true"
+                               Tooltip="Entradas + Suprimentos − Sangrias no período." />
+            </div>
+        </section>
+
+        @* Linha 2: Resultado Gerencial (somente Administrator) *@
+        @if (_showManagerialDetails)
+        {
+            <section class="report-block managerial-block" aria-label="Resultado Gerencial">
+                <div class="block-heading-row">
+                    <h2 class="block-heading">Resultado Gerencial</h2>
+                    <span class="managerial-badge">Exclusivo Administrador</span>
+                </div>
+
+                <div class="kpi-grid kpi-grid-2">
+                    <ReportKpiCard Title="Comissões do Período"
+                                   NumericValue="@(_summary.TotalCommissions?.CurrentValue ?? 0m)"
+                                   ValueFormat="ReportKpiFormat.Currency"
+                                   DeltaPercentage="@_summary.TotalCommissions?.DeltaPercentage"
+                                   InvertDeltaColors="true"
+                                   Tooltip="Total de comissões apuradas para a equipe sobre serviços concluídos no período." />
+
+                    <ReportKpiCard Title="Resultado Líquido"
+                                   NumericValue="@(_summary.NetOperationalResult?.CurrentValue ?? 0m)"
+                                   ValueFormat="ReportKpiFormat.Currency"
+                                   DeltaPercentage="@_summary.NetOperationalResult?.DeltaPercentage"
+                                   Highlight="true"
+                                   Tooltip="Receita Bruta − Sangrias − Comissões do período." />
+                </div>
+
+                <p class="commission-rule-notice">
+                    @(!string.IsNullOrWhiteSpace(_summary.CommissionRuleNotice)
+                        ? _summary.CommissionRuleNotice
+                        : "Aviso: os valores de comissões refletem a regra vigente cadastrada para os serviços concluídos no período.")
+                </p>
+            </section>
+
+            @* Área de Gráficos *@
+            <section class="charts-grid" aria-label="Gráficos financeiros">
+                <ReportTimeSeriesChart Title="Evolução Diária do Caixa"
+                                       Subtitle="Comparativo diário de entradas e sangrias no período"
+                                       Points="@DailyChartPoints"
+                                       Mode="ReportTimeSeriesMode.Bar"
+                                       PrimarySeriesLabel="Entradas"
+                                       SecondarySeriesLabel="Sangrias"
+                                       ValueFormat="ReportKpiFormat.Currency" />
+
+                <ReportDistributionChart Title="Formas de Pagamento"
+                                         Subtitle="Participação por meio de pagamento nas entradas"
+                                         Items="@PaymentDistributionItems"
+                                         Mode="ReportDistributionMode.HorizontalBars"
+                                         AllowModeToggle="true"
+                                         ValueFormat="ReportKpiFormat.Currency" />
+            </section>
+        }
+
+        @* Sub-abas de Detalhamento: Fechamentos Diários & Extrato Detalhado *@
+        <section class="details-section">
+            <div class="tabs-bar" role="tablist" aria-label="Detalhamento financeiro">
+                <button type="button"
+                        class="tab-btn @(_activeDetailTab == "closings" ? "active" : "")"
+                        role="tab"
+                        aria-selected="@(_activeDetailTab == "closings" ? "true" : "false")"
+                        data-detail-tab="closings"
+                        @onclick='() => _activeDetailTab = "closings"'>
+                    Fechamentos Diários (@_closings.Count)
+                </button>
+                <button type="button"
+                        class="tab-btn @(_activeDetailTab == "transactions" ? "active" : "")"
+                        role="tab"
+                        aria-selected="@(_activeDetailTab == "transactions" ? "true" : "false")"
+                        data-detail-tab="transactions"
+                        @onclick='() => _activeDetailTab = "transactions"'>
+                    Extrato Detalhado (@(_transactions?.TotalCount ?? 0))
+                </button>
+            </div>
+
+            @if (_activeDetailTab == "closings")
+            {
+                <div class="section-panel">
+                    <div class="section-toolbar">
+                        <div class="closing-summary-chips">
+                            <span class="summary-pill">Dias fechados: <strong>@_summary.ClosedDaysCount</strong></span>
+                            <span class="summary-pill @(_summary.DaysWithDivergenceCount > 0 ? "pill-warning" : "")">
+                                Com divergência: <strong>@_summary.DaysWithDivergenceCount</strong>
+                            </span>
+                            <span class="summary-pill">
+                                Divergência acumulada: <strong>@ReportFormatting.FormatValue(_summary.TotalDivergenceAmount, ReportKpiFormat.Currency)</strong>
+                            </span>
+                        </div>
+
+                        <label class="divergence-checkbox">
+                            <input type="checkbox"
+                                   checked="@_onlyDivergentClosings"
+                                   @onchange="HandleOnlyDivergentChangedAsync" />
+                            <span>Somente com divergência</span>
+                        </label>
+                    </div>
+
+                    @if (_closings.Count == 0)
+                    {
+                        <div class="empty-state">
+                            <h3>Nenhum fechamento encontrado</h3>
+                            <p>@(_onlyDivergentClosings ? "Não há fechamentos com divergência de gaveta neste período." : "Não existem fechamentos diários registrados no período selecionado.")</p>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="table-container">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Data</th>
+                                        <th>Status</th>
+                                        <th>Responsável</th>
+                                        <th class="text-right">Entradas</th>
+                                        <th class="text-right">Esperado Gaveta</th>
+                                        <th class="text-right">Contado</th>
+                                        <th class="text-right">Diferença</th>
+                                        <th>Observações</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var closing in _closings)
+                                    {
+                                        var hasDivergence = closing.CashDifference.HasValue && closing.CashDifference.Value != 0m;
+                                        <tr class="@(hasDivergence ? "row-divergent" : "")">
+                                            <td class="mono font-bold">@ReportFormatting.FormatDate(closing.ClosingDate)</td>
+                                            <td>
+                                                <span class="status-badge @(closing.Status.Equals("Closed", StringComparison.OrdinalIgnoreCase) ? "status-closed" : "status-reopened")">
+                                                    @(closing.Status.Equals("Closed", StringComparison.OrdinalIgnoreCase) ? "Fechado" : "Reaberto")
+                                                </span>
+                                            </td>
+                                            <td>@closing.ClosedByUserName</td>
+                                            <td class="text-right mono">@ReportFormatting.FormatValue(closing.TotalIncome, ReportKpiFormat.Currency)</td>
+                                            <td class="text-right mono">@ReportFormatting.FormatValue(closing.ExpectedCashInDrawer, ReportKpiFormat.Currency)</td>
+                                            <td class="text-right mono">
+                                                @(closing.ActualCashInDrawer.HasValue
+                                                    ? ReportFormatting.FormatValue(closing.ActualCashInDrawer.Value, ReportKpiFormat.Currency)
+                                                    : "—")
+                                            </td>
+                                            <td class="text-right mono">
+                                                @if (hasDivergence)
+                                                {
+                                                    <span class="divergence-badge">
+                                                        @ReportFormatting.FormatValue(closing.CashDifference!.Value, ReportKpiFormat.Currency)
+                                                    </span>
+                                                }
+                                                else
+                                                {
+                                                    <span class="text-muted">R$ 0,00</span>
+                                                }
+                                            </td>
+                                            <td class="notes-cell">@(string.IsNullOrWhiteSpace(closing.Notes) ? "—" : closing.Notes)</td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+                    }
+                </div>
+            }
+            else
+            {
+                <div class="section-panel">
+                    <div class="transactions-filter-bar">
+                        <select class="filter-select" aria-label="Filtrar por tipo" @bind="_txTypeFilter">
+                            <option value="">Todos os tipos</option>
+                            <option value="Income">Entrada</option>
+                            <option value="Supply">Suprimento</option>
+                            <option value="Bleed">Sangria</option>
+                        </select>
+
+                        <select class="filter-select" aria-label="Filtrar por forma de pagamento" @bind="_txPaymentMethodFilter">
+                            <option value="">Todas as formas</option>
+                            <option value="Pix">Pix</option>
+                            <option value="Cash">Dinheiro</option>
+                            <option value="CreditCard">Cartão de Crédito</option>
+                            <option value="DebitCard">Cartão de Débito</option>
+                        </select>
+
+                        <input type="search"
+                               class="filter-search-input"
+                               placeholder="Buscar por descrição ou operador..."
+                               aria-label="Buscar movimentações"
+                               @bind="_txSearchFilter" />
+
+                        <button type="button"
+                                class="btn-secondary filter-apply-btn"
+                                disabled="@_isLoadingTransactions"
+                                @onclick="ApplyTransactionFiltersAsync">
+                            Filtrar
+                        </button>
+                    </div>
+
+                    @if (_isLoadingTransactions)
+                    {
+                        <div class="reports-loading-state compact" role="status">
+                            <div class="spinner" aria-hidden="true"></div>
+                            <p>Atualizando extrato...</p>
+                        </div>
+                    }
+                    else if (_transactions is null || _transactions.Items.Count == 0)
+                    {
+                        <div class="empty-state">
+                            <h3>Nenhuma movimentação encontrada</h3>
+                            <p>Tente ajustar o período ou os filtros de tipo, forma de pagamento e busca.</p>
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="table-container">
+                            <table class="data-table">
+                                <thead>
+                                    <tr>
+                                        <th>Data/Hora (Brasília)</th>
+                                        <th>Tipo</th>
+                                        <th>Forma</th>
+                                        <th>Descrição</th>
+                                        <th>Operador</th>
+                                        <th class="text-right">Valor</th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach (var tx in _transactions.Items)
+                                    {
+                                        <tr>
+                                            <td class="mono">@tx.OccurredAtBrazil.ToString("dd/MM/yyyy HH:mm", ReportFormatting.PtBr)</td>
+                                            <td>
+                                                <span class="tx-type-badge @GetTransactionTypeCss(tx.Type)">
+                                                    @FormatTransactionType(tx.Type)
+                                                </span>
+                                            </td>
+                                            <td>@FormatPaymentMethod(tx.PaymentMethod)</td>
+                                            <td>@tx.Description</td>
+                                            <td>@(string.IsNullOrWhiteSpace(tx.RegisteredByUserName) ? "—" : tx.RegisteredByUserName)</td>
+                                            <td class="text-right mono font-bold @(tx.Type.Equals("Bleed", StringComparison.OrdinalIgnoreCase) ? "text-danger" : "text-success")">
+                                                @(tx.Type.Equals("Bleed", StringComparison.OrdinalIgnoreCase) ? "− " : "+ ")@ReportFormatting.FormatValue(tx.Amount, ReportKpiFormat.Currency)
+                                            </td>
+                                        </tr>
+                                    }
+                                </tbody>
+                            </table>
+                        </div>
+
+                        <div class="pagination-bar">
+                            <span class="pagination-info">
+                                Página @_transactions.Page de @Math.Max(1, _transactions.TotalPages) · @_transactions.TotalCount registros
+                            </span>
+                            <div class="pagination-actions">
+                                <button type="button"
+                                        class="btn-secondary page-btn"
+                                        disabled="@(_txPage <= 1 || _isLoadingTransactions)"
+                                        @onclick="() => ChangeTransactionsPageAsync(_txPage - 1)">
+                                    Anterior
+                                </button>
+                                <button type="button"
+                                        class="btn-secondary page-btn"
+                                        disabled="@(_txPage >= _transactions.TotalPages || _isLoadingTransactions)"
+                                        @onclick="() => ChangeTransactionsPageAsync(_txPage + 1)">
+                                    Próxima
+                                </button>
+                            </div>
+                        </div>
+                    }
+                </div>
+            }
+        </section>
+    }
+    else
+    {
+        <div class="empty-state">
+            <h3>Nenhum dado disponível</h3>
+            <p>Selecione um período acima para visualizar o relatório financeiro.</p>
+        </div>
+    }
+</div>
+
+@code {
+    private const int DefaultPageSize = 20;
+
+    private DateOnly _startDate;
+    private DateOnly _endDate;
+    private ReportFilterPreset _selectedPreset = ReportFilterPreset.CurrentMonth;
+
+    private bool _isAdministrator;
+    private bool _isOperatorOnly;
+    private bool _isLoading = true;
+    private bool _isLoadingTransactions;
+    private string? _errorMessage;
+
+    private string _activeDetailTab = "closings";
+    private bool _onlyDivergentClosings;
+
+    private string _txTypeFilter = string.Empty;
+    private string _txPaymentMethodFilter = string.Empty;
+    private string _txSearchFilter = string.Empty;
+    private int _txPage = 1;
+
+    private FinancialReportSummaryDto? _summary;
+    private IReadOnlyList<FinancialClosingRowDto> _closings = Array.Empty<FinancialClosingRowDto>();
+    private PagedFinancialTransactionsDto? _transactions;
+    private CommissionReportDto? _operatorCommissionReport;
+
+    private bool _showManagerialDetails => _isAdministrator && (_summary?.IsManagerialView ?? false);
+
+    private string PageSubtitle => _isOperatorOnly
+        ? "Acompanhe sua produção de serviços e comissões no horário oficial de Brasília."
+        : "Visão consolidada do fluxo de caixa, fechamentos diários e resultado operacional.";
+
+    private IReadOnlyList<ReportTimeSeriesPoint> DailyChartPoints =>
+        _summary?.DailySeries
+            .Select(d => new ReportTimeSeriesPoint(
+                Label: d.Date.ToString("dd/MM", ReportFormatting.PtBr),
+                PrimaryValue: d.Income,
+                SecondaryValue: d.Bleeds))
+            .ToList()
+        ?? [];
+
+    private IReadOnlyList<ReportDistributionItem> PaymentDistributionItems =>
+        _summary?.PaymentMethodBreakdown
+            .Select(p => new ReportDistributionItem(
+                Label: string.IsNullOrWhiteSpace(p.DisplayName) ? FormatPaymentMethod(p.PaymentMethod) : p.DisplayName,
+                Value: p.Amount,
+                Percentage: p.SharePercentage,
+                Count: p.Count))
+            .ToList()
+        ?? [];
+
+    protected override async Task OnInitializedAsync()
+    {
+        var today = BrazilTime.Today;
+        (_startDate, _endDate) = ReportFormatting.ResolvePresetRange(ReportFilterPreset.CurrentMonth, today);
+
+        var authState = await AuthStateProvider.GetAuthenticationStateAsync();
+        var user = authState.User;
+
+        _isAdministrator = user.IsInRole("Administrator");
+        var isReceptionist = user.IsInRole("Receptionist");
+        var isOperator = user.IsInRole("Operator");
+        _isOperatorOnly = isOperator && !_isAdministrator && !isReceptionist;
+
+        await ReloadCurrentReportAsync();
+    }
+
+    private async Task HandlePeriodChangedAsync(ReportPeriodSelection selection)
+    {
+        _startDate = selection.StartDate;
+        _endDate = selection.EndDate;
+        _selectedPreset = selection.Preset;
+        _txPage = 1;
+
+        await ReloadCurrentReportAsync();
+    }
+
+    private async Task ReloadCurrentReportAsync()
+    {
+        _isLoading = true;
+        _errorMessage = null;
+
+        try
+        {
+            if (_isOperatorOnly)
+            {
+                _operatorCommissionReport = await CashierClient.GetCommissionReportAsync(_startDate, _endDate);
+            }
+            else
+            {
+                var preset = MapPreset(_selectedPreset);
+                var summaryTask = ReportsClient.GetFinancialSummaryAsync(_startDate, _endDate, preset);
+                var closingsTask = ReportsClient.GetFinancialClosingsAsync(_startDate, _endDate, preset, _onlyDivergentClosings);
+                var transactionsTask = ReportsClient.GetFinancialTransactionsAsync(
+                    _startDate,
+                    _endDate,
+                    preset,
+                    _txTypeFilter,
+                    _txPaymentMethodFilter,
+                    _txSearchFilter,
+                    _txPage,
+                    DefaultPageSize);
+
+                await Task.WhenAll(summaryTask, closingsTask, transactionsTask);
+
+                _summary = summaryTask.Result;
+                _closings = closingsTask.Result;
+                _transactions = transactionsTask.Result;
+            }
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Não foi possível carregar o relatório: {ex.Message}";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private async Task HandleOnlyDivergentChangedAsync(ChangeEventArgs args)
+    {
+        _onlyDivergentClosings = args.Value is bool b && b;
+        try
+        {
+            _closings = await ReportsClient.GetFinancialClosingsAsync(
+                _startDate,
+                _endDate,
+                MapPreset(_selectedPreset),
+                _onlyDivergentClosings);
+        }
+        catch (Exception ex)
+        {
+            Toast.ShowError($"Erro ao filtrar fechamentos: {ex.Message}");
+        }
+    }
+
+    private async Task ApplyTransactionFiltersAsync()
+    {
+        _txPage = 1;
+        await LoadTransactionsOnlyAsync();
+    }
+
+    private async Task ChangeTransactionsPageAsync(int nextPage)
+    {
+        _txPage = Math.Max(1, nextPage);
+        await LoadTransactionsOnlyAsync();
+    }
+
+    private async Task LoadTransactionsOnlyAsync()
+    {
+        _isLoadingTransactions = true;
+        try
+        {
+            _transactions = await ReportsClient.GetFinancialTransactionsAsync(
+                _startDate,
+                _endDate,
+                MapPreset(_selectedPreset),
+                _txTypeFilter,
+                _txPaymentMethodFilter,
+                _txSearchFilter,
+                _txPage,
+                DefaultPageSize);
+        }
+        catch (Exception ex)
+        {
+            Toast.ShowError($"Erro ao carregar extrato: {ex.Message}");
+        }
+        finally
+        {
+            _isLoadingTransactions = false;
+        }
+    }
+
+    private Task HandleExportCsvAsync()
+    {
+        Toast.ShowInfo("Exportação em CSV será habilitada na etapa R4.");
+        return Task.CompletedTask;
+    }
+
+    private Task HandleExportPdfAsync()
+    {
+        Toast.ShowInfo("Exportação em PDF será habilitada na etapa R4.");
+        return Task.CompletedTask;
+    }
+
+    private static ReportPeriodPreset MapPreset(ReportFilterPreset preset) => preset switch
+    {
+        ReportFilterPreset.Today => ReportPeriodPreset.Today,
+        ReportFilterPreset.Last7Days => ReportPeriodPreset.Last7Days,
+        ReportFilterPreset.Last30Days => ReportPeriodPreset.Last30Days,
+        ReportFilterPreset.CurrentMonth => ReportPeriodPreset.CurrentMonth,
+        ReportFilterPreset.PreviousMonth => ReportPeriodPreset.PreviousMonth,
+        _ => ReportPeriodPreset.Custom
+    };
+
+    private static string FormatTransactionType(string type) => type.ToUpperInvariant() switch
+    {
+        "INCOME" => "Entrada",
+        "SUPPLY" => "Suprimento",
+        "BLEED" => "Sangria",
+        _ => type
+    };
+
+    private static string GetTransactionTypeCss(string type) => type.ToUpperInvariant() switch
+    {
+        "INCOME" => "tx-income",
+        "SUPPLY" => "tx-supply",
+        "BLEED" => "tx-bleed",
+        _ => "tx-neutral"
+    };
+
+    private static string FormatPaymentMethod(string method) => method.ToUpperInvariant() switch
+    {
+        "PIX" => "Pix",
+        "CASH" => "Dinheiro",
+        "CREDITCARD" => "Cartão de Crédito",
+        "DEBITCARD" => "Cartão de Débito",
+        _ => method
+    };
+}

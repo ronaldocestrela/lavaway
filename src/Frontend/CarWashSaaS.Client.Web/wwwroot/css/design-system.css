@@ -24,7 +24,8 @@
     .tenants-page-container,
     .platform-billing-page,
     .platform-whatsapp-page,
-    .platform-metrics-page
+    .platform-metrics-page,
+    .reports-page
 ) {
     width: 100%;
     max-width: 1400px;
