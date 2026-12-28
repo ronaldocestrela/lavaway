@@ -2,6 +2,7 @@
 @attribute [Authorize(Roles = "SuperAdmin,PlatformAuditor,PlatformSupport,PlatformBillingAdmin")]
 @inject PlatformObservabilityApiClient ObservabilityClient
 @inject IToastService Toast
+@inject IJSRuntime JSRuntime
 
 <PageTitle>Saúde &amp; Risco de Churn · Plataforma Lava Aê</PageTitle>
 
@@ -12,6 +13,8 @@
         <Actions>
             <ReportExportMenu OnExportCsv="HandleExportCsvAsync"
                               OnExportPdf="HandleExportPdfAsync"
+                              IsExportingCsv="_isExportingCsv"
+                              IsExportingPdf="_isExportingPdf"
                               Disabled="_isLoading" />
         </Actions>
     </PageHeading>
@@ -295,6 +298,8 @@
     private string _sortDir = "desc";
 
     private bool _isLoading = true;
+    private bool _isExportingCsv;
+    private bool _isExportingPdf;
     private string? _errorMessage;
     private PlatformTenantHealthReportDto? _report;
 
@@ -372,16 +377,58 @@
         }
     }
 
-    private Task HandleExportCsvAsync()
-    {
-        Toast.ShowInfo("Exportação em CSV será habilitada na etapa R4.");
-        return Task.CompletedTask;
-    }
+    private Task HandleExportCsvAsync() => ExportTenantHealthReportAsync("csv");
 
-    private Task HandleExportPdfAsync()
+    private Task HandleExportPdfAsync() => ExportTenantHealthReportAsync("pdf");
+
+    private async Task ExportTenantHealthReportAsync(string format)
     {
-        Toast.ShowInfo("Exportação em PDF será habilitada na etapa R4.");
-        return Task.CompletedTask;
+        var isPdf = string.Equals(format, "pdf", StringComparison.OrdinalIgnoreCase);
+        if (isPdf)
+        {
+            _isExportingPdf = true;
+        }
+        else
+        {
+            _isExportingCsv = true;
+        }
+
+        try
+        {
+            TenantHealthRiskLevel? parsedRisk = Enum.TryParse<TenantHealthRiskLevel>(_selectedRiskLevel, true, out var r)
+                ? r
+                : null;
+
+            var file = await ObservabilityClient.ExportTenantHealthReportAsync(
+                format: format,
+                startDate: _startDate,
+                endDate: _endDate,
+                preset: MapPreset(_selectedPreset),
+                riskLevel: parsedRisk,
+                planTier: string.IsNullOrWhiteSpace(_selectedPlanTier) ? null : _selectedPlanTier,
+                status: string.IsNullOrWhiteSpace(_selectedStatus) ? null : _selectedStatus,
+                search: string.IsNullOrWhiteSpace(_searchTerm) ? null : _searchTerm,
+                sortBy: _sortBy,
+                sortDir: _sortDir,
+                includeCanceled: _includeCanceled);
+
+            await ReportFormatting.TriggerBase64DownloadAsync(
+                JSRuntime,
+                file.FileName,
+                file.ContentType,
+                file.Content);
+
+            Toast.ShowSuccess($"Relatório {(isPdf ? "PDF" : "CSV")} baixado com sucesso.");
+        }
+        catch (Exception ex)
+        {
+            Toast.ShowError($"Não foi possível exportar o relatório {(isPdf ? "PDF" : "CSV")}: {ex.Message}");
+        }
+        finally
+        {
+            _isExportingCsv = false;
+            _isExportingPdf = false;
+        }
     }
 
     private string GetSortArrow(string column)

@@ -4,6 +4,11 @@ using CarWashSaaS.Shared.Contracts;
 
 namespace CarWashSaaS.Client.Core;
 
+public sealed record ExportedReportFile(
+    byte[] Content,
+    string ContentType,
+    string FileName);
+
 public sealed class ReportsApiClient(HttpClient httpClient)
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
@@ -82,6 +87,85 @@ public sealed class ReportsApiClient(HttpClient httpClient)
 
         using var response = await httpClient.GetAsync(url, ct);
         return await ReadResponseAsync<PagedFinancialTransactionsDto>(response, ct);
+    }
+
+    public async Task<ExportedReportFile> ExportFinancialReportAsync(
+        string format,
+        DateOnly? startDate = null,
+        DateOnly? endDate = null,
+        ReportPeriodPreset? preset = null,
+        bool onlyDivergent = false,
+        string? type = null,
+        string? paymentMethod = null,
+        string? search = null,
+        CancellationToken ct = default)
+    {
+        var normalizedFormat = string.Equals(format, "pdf", StringComparison.OrdinalIgnoreCase) ? "pdf" : "csv";
+        var queryParams = new List<string> { $"format={normalizedFormat}" };
+        queryParams.AddRange(BuildPeriodQueryParams(startDate, endDate, preset));
+
+        if (onlyDivergent)
+        {
+            queryParams.Add("onlyDivergent=true");
+        }
+
+        if (!string.IsNullOrWhiteSpace(type))
+        {
+            queryParams.Add($"type={Uri.EscapeDataString(type.Trim())}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(paymentMethod))
+        {
+            queryParams.Add($"paymentMethod={Uri.EscapeDataString(paymentMethod.Trim())}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            queryParams.Add($"search={Uri.EscapeDataString(search.Trim())}");
+        }
+
+        var url = $"reports/financial/export?{string.Join("&", queryParams)}";
+        using var response = await httpClient.GetAsync(url, ct);
+
+        var fallbackStart = (startDate ?? BrazilTime.Today).ToString("yyyy-MM-dd");
+        var fallbackEnd = (endDate ?? BrazilTime.Today).ToString("yyyy-MM-dd");
+        var fallbackFileName = $"lavaway-financeiro-{fallbackStart}-a-{fallbackEnd}.{normalizedFormat}";
+        var fallbackContentType = normalizedFormat == "pdf" ? "application/pdf" : "text/csv;charset=utf-8";
+
+        return await ReadExportedFileAsync(response, fallbackFileName, fallbackContentType, ct);
+    }
+
+    internal static async Task<ExportedReportFile> ReadExportedFileAsync(
+        HttpResponseMessage response,
+        string fallbackFileName,
+        string fallbackContentType,
+        CancellationToken ct)
+    {
+        if (!response.IsSuccessStatusCode)
+        {
+            var errorBody = await response.Content.ReadAsStringAsync(ct);
+            throw new HttpRequestException(
+                string.IsNullOrWhiteSpace(errorBody)
+                    ? $"Falha na exportação com código {response.StatusCode}."
+                    : errorBody,
+                null,
+                response.StatusCode);
+        }
+
+        var bytes = await response.Content.ReadAsByteArrayAsync(ct);
+        var disposition = response.Content.Headers.ContentDisposition;
+        var headerFileName = disposition?.FileNameStar ?? disposition?.FileName;
+        var fileName = string.IsNullOrWhiteSpace(headerFileName)
+            ? fallbackFileName
+            : headerFileName.Trim().Trim('"');
+
+        var contentType = response.Content.Headers.ContentType?.ToString();
+        if (string.IsNullOrWhiteSpace(contentType))
+        {
+            contentType = fallbackContentType;
+        }
+
+        return new ExportedReportFile(bytes, contentType, fileName);
     }
 
     private static string BuildPeriodQuery(DateOnly? startDate, DateOnly? endDate, ReportPeriodPreset? preset) =>

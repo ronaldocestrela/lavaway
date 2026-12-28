@@ -4,6 +4,7 @@
 @inject CashierApiClient CashierClient
 @inject AuthenticationStateProvider AuthStateProvider
 @inject IToastService Toast
+@inject IJSRuntime JSRuntime
 
 <PageTitle>Relatórios · Lava Aê</PageTitle>
 
@@ -16,6 +17,8 @@
             {
                 <ReportExportMenu OnExportCsv="HandleExportCsvAsync"
                                   OnExportPdf="HandleExportPdfAsync"
+                                  IsExportingCsv="_isExportingCsv"
+                                  IsExportingPdf="_isExportingPdf"
                                   Disabled="_isLoading" />
             }
         </Actions>
@@ -474,6 +477,8 @@
     private bool _isOperatorOnly;
     private bool _isLoading = true;
     private bool _isLoadingTransactions;
+    private bool _isExportingCsv;
+    private bool _isExportingPdf;
     private string? _errorMessage;
 
     private string _activeDetailTab = "closings";
@@ -637,16 +642,51 @@
         }
     }
 
-    private Task HandleExportCsvAsync()
-    {
-        Toast.ShowInfo("Exportação em CSV será habilitada na etapa R4.");
-        return Task.CompletedTask;
-    }
+    private Task HandleExportCsvAsync() => ExportFinancialReportAsync("csv");
 
-    private Task HandleExportPdfAsync()
+    private Task HandleExportPdfAsync() => ExportFinancialReportAsync("pdf");
+
+    private async Task ExportFinancialReportAsync(string format)
     {
-        Toast.ShowInfo("Exportação em PDF será habilitada na etapa R4.");
-        return Task.CompletedTask;
+        var isPdf = string.Equals(format, "pdf", StringComparison.OrdinalIgnoreCase);
+        if (isPdf)
+        {
+            _isExportingPdf = true;
+        }
+        else
+        {
+            _isExportingCsv = true;
+        }
+
+        try
+        {
+            var file = await ReportsClient.ExportFinancialReportAsync(
+                format: format,
+                startDate: _startDate,
+                endDate: _endDate,
+                preset: MapPreset(_selectedPreset),
+                onlyDivergent: _onlyDivergentClosings,
+                type: _txTypeFilter,
+                paymentMethod: _txPaymentMethodFilter,
+                search: _txSearchFilter);
+
+            await ReportFormatting.TriggerBase64DownloadAsync(
+                JSRuntime,
+                file.FileName,
+                file.ContentType,
+                file.Content);
+
+            Toast.ShowSuccess($"Relatório {(isPdf ? "PDF" : "CSV")} baixado com sucesso.");
+        }
+        catch (Exception ex)
+        {
+            Toast.ShowError($"Não foi possível exportar o relatório {(isPdf ? "PDF" : "CSV")}: {ex.Message}");
+        }
+        finally
+        {
+            _isExportingCsv = false;
+            _isExportingPdf = false;
+        }
     }
 
     private static ReportPeriodPreset MapPreset(ReportFilterPreset preset) => preset switch
