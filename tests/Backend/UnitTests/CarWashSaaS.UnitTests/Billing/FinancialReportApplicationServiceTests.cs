@@ -199,9 +199,9 @@ public sealed class FinancialReportApplicationServiceTests
         Assert.Equal(2, allResult.Value!.Count);
 
         Assert.True(divergentResult.IsSuccess);
-        Assert.Single(divergentResult.Value!);
-        Assert.Equal(new DateOnly(2026, 12, 11), divergentResult.Value[0].ClosingDate);
-        Assert.Equal(-10m, divergentResult.Value[0].CashDifference);
+        var divergent = Assert.Single(divergentResult.Value!);
+        Assert.Equal(new DateOnly(2026, 12, 11), divergent.ClosingDate);
+        Assert.Equal(-10m, divergent.CashDifference);
     }
 
     [Fact]

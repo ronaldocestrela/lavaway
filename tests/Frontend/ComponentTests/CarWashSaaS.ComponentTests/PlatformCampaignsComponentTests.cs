@@ -11,7 +11,7 @@ public sealed class PlatformCampaignsComponentTests : BunitContext
 {
     private sealed class FakeToastService : IToastService
     {
-        public event Action? OnChange;
+        public event Action? OnChange { add { } remove { } }
         public IReadOnlyList<ToastItem> Toasts => [];
         public void Show(string message, ToastLevel level = ToastLevel.Info, string? title = null, int durationMs = 4500) { }
         public void ShowSuccess(string message, string? title = "Sucesso", int durationMs = 4000) { }
