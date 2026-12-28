@@ -235,6 +235,30 @@ public sealed class WorkOrderApplicationService(
             return Result<WorkOrderDto>.Failure(new Error("work_order.not_found", "Ordem de serviço não encontrada.", ErrorType.NotFound));
         }
 
+        if (workOrder.Status == WorkOrderStatus.Waiting &&
+            targetStatus == WorkOrderStatus.InWashing &&
+            yardCapacityRepository is not null)
+        {
+            var capacity = await yardCapacityRepository.GetByTenantAsync(tenantId, ct);
+            if (capacity is not null && capacity.TotalBoxes > 0)
+            {
+                var activeOrders = await workOrderRepository.ListActiveAsync(tenantId, ct);
+                var occupiedBoxes = activeOrders.Count(o =>
+                    !o.PickedUpAtUtc.HasValue &&
+                    (o.Status == WorkOrderStatus.InWashing ||
+                     o.Status == WorkOrderStatus.Finishing ||
+                     o.Status == WorkOrderStatus.QualityControl));
+
+                if (occupiedBoxes >= capacity.TotalBoxes)
+                {
+                    return Result<WorkOrderDto>.Failure(new Error(
+                        "yard.capacity.exceeded",
+                        $"Capacidade máxima do pátio atingida ({occupiedBoxes}/{capacity.TotalBoxes} boxes ocupados). Libere um veículo antes de iniciar uma nova lavagem.",
+                        ErrorType.Conflict));
+                }
+            }
+        }
+
         string? operatorName = null;
         if (request.OperatorId.HasValue && request.OperatorId.Value != Guid.Empty && teamMemberRepository is not null)
         {
