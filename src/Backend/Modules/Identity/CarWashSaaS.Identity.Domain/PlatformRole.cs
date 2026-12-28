@@ -26,6 +26,7 @@ public static class PlatformAuthorizationPolicyNames
     public const string PlatformBillingAdmin = "PlatformBillingAdminPolicy";
     public const string PlatformAuditor = "PlatformAuditorPolicy";
     public const string PlatformUser = "PlatformUserPolicy";
+    public const string PlatformReports = "PlatformReportsPolicy";
 }
 
 public static class PlatformRolePermissions
@@ -71,4 +72,7 @@ public static class PlatformRolePermissions
     {
         return GetPermissions(role).Contains(permission);
     }
+
+    public static bool CanViewPlatformReports(PlatformRole role) =>
+        HasPermission(role, PlatformPermission.ViewSystemMetrics);
 }

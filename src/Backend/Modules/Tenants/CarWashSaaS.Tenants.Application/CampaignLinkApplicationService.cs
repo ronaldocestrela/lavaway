@@ -74,7 +74,7 @@ public sealed class CampaignLinkApplicationService
 
         var domainResult = CampaignLink.Create(
             request.Name,
-            request.Slug,
+            request.Slug ?? string.Empty,
             request.DestinationPath,
             request.UtmSource,
             request.UtmMedium,

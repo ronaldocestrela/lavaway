@@ -1,0 +1,70 @@
+.report-export-menu {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+
+.export-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 36px;
+    padding: 0 14px;
+    border-radius: var(--lw-radius-control, 6px);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.export-btn-csv {
+    border: 1px solid var(--lw-color-border-strong, #d8e3db);
+    background: var(--lw-color-surface, #ffffff);
+    color: #365148;
+}
+
+.export-btn-csv:hover:not(:disabled) {
+    border-color: #a9c2b0;
+    background: var(--lw-color-surface-muted, #f8fafc);
+    color: var(--lw-color-text, #20352f);
+}
+
+.export-btn-pdf {
+    border: 1px solid #17332c;
+    background: #17332c;
+    color: #ffffff;
+}
+
+.export-btn-pdf:hover:not(:disabled) {
+    background: #22473e;
+    border-color: #22473e;
+    transform: translateY(-1px);
+}
+
+.export-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+    transform: none;
+}
+
+.export-icon {
+    width: 15px;
+    height: 15px;
+    flex-shrink: 0;
+}
+
+.export-spinner {
+    width: 13px;
+    height: 13px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: export-spin 0.7s linear infinite;
+}
+
+@keyframes export-spin {
+    to { transform: rotate(360deg); }
+}

@@ -129,6 +129,7 @@ public sealed class WorkOrderRepository(YardOperationsDbContext dbContext) : IWo
         CancellationToken ct = default)
     {
         var query = dbContext.WorkOrders
+            .AsNoTracking()
             .Include(order => order.Items)
             .Where(order => order.TenantId == tenantId &&
                             (order.AssignedOperatorId.HasValue || order.AssignedSecondaryOperatorId.HasValue) &&

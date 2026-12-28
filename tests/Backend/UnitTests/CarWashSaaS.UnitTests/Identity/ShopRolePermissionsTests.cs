@@ -33,7 +33,32 @@ public sealed class ShopRolePermissionsTests
 
         Assert.Contains(ShopPermission.UpdateWorkOrderStatus, permissions);
         Assert.Contains(ShopPermission.ViewCustomers, permissions);
+        Assert.Contains(ShopPermission.ViewReports, permissions);
+        Assert.DoesNotContain(ShopPermission.ManageCashier, permissions);
         Assert.DoesNotContain(ShopPermission.ManageUsers, permissions);
         Assert.DoesNotContain(ShopPermission.ConfigureStore, permissions);
+    }
+
+    [Theory]
+    [InlineData(ShopRole.Administrator, ShopReportAccessLevel.FullManagerial, true)]
+    [InlineData(ShopRole.Receptionist, ShopReportAccessLevel.OperationalLimited, false)]
+    [InlineData(ShopRole.Operator, ShopReportAccessLevel.OwnProductionOnly, false)]
+    [InlineData((ShopRole)999, ShopReportAccessLevel.None, false)]
+    public void ReportAccessLevel_And_ExportCapability_ShouldFollowRoleHierarchy(
+        ShopRole role,
+        ShopReportAccessLevel expectedAccessLevel,
+        bool expectedCanExport)
+    {
+        Assert.Equal(expectedAccessLevel, ShopRolePermissions.GetReportAccessLevel(role));
+        Assert.Equal(expectedCanExport, ShopRolePermissions.CanExportReports(role));
+    }
+
+    [Fact]
+    public void AuthorizationPolicyNames_ShouldExposeSegmentedReportPolicies()
+    {
+        Assert.Equal("ViewReportsPolicy", AuthorizationPolicyNames.ViewReports);
+        Assert.Equal("ViewOperationalReportsPolicy", AuthorizationPolicyNames.ViewOperationalReports);
+        Assert.Equal("ViewFinancialReportsPolicy", AuthorizationPolicyNames.ViewFinancialReports);
+        Assert.Equal("ExportReportsPolicy", AuthorizationPolicyNames.ExportReports);
     }
 }

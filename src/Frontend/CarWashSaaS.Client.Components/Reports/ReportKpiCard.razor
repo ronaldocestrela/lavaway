@@ -1,0 +1,149 @@
+@namespace CarWashSaaS.Client.Components.Reports
+
+<article class="report-kpi-card @(Highlight ? "highlight-card" : "") @(IsLoading ? "is-loading" : "")">
+    <header class="kpi-card-header">
+        <span class="kpi-card-title">@Title</span>
+        @if (!string.IsNullOrWhiteSpace(Tooltip))
+        {
+            <span class="kpi-tooltip-wrapper">
+                <button type="button"
+                        class="kpi-tooltip-trigger"
+                        title="@Tooltip"
+                        aria-label="@Tooltip">
+                    ?
+                </button>
+                <span class="kpi-tooltip-popover" role="tooltip">@Tooltip</span>
+            </span>
+        }
+    </header>
+
+    @if (IsLoading)
+    {
+        <div class="kpi-skeleton-value" aria-hidden="true"></div>
+        <div class="kpi-skeleton-meta" aria-hidden="true"></div>
+    }
+    else
+    {
+        <div class="kpi-card-value">@DisplayValue</div>
+
+        <div class="kpi-card-footer">
+            @if (DeltaPercentage.HasValue)
+            {
+                <span class="kpi-delta-badge @DeltaBadgeCssClass" aria-label="Variação de @ReportFormatting.FormatDelta(DeltaPercentage.Value) @ComparisonLabel">
+                    <span class="kpi-delta-icon" aria-hidden="true">@DeltaSymbol</span>
+                    <span>@ReportFormatting.FormatDelta(DeltaPercentage.Value)</span>
+                </span>
+                @if (!string.IsNullOrWhiteSpace(ComparisonLabel))
+                {
+                    <span class="kpi-comparison-label">@ComparisonLabel</span>
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(Subtitle))
+            {
+                <span class="kpi-subtitle">@Subtitle</span>
+            }
+        </div>
+
+        @if (DeltaPercentage.HasValue && !string.IsNullOrWhiteSpace(Subtitle))
+        {
+            <div class="kpi-subtitle kpi-subtitle-secondary">@Subtitle</div>
+        }
+    }
+</article>
+
+@code {
+    [Parameter, EditorRequired]
+    public string Title { get; set; } = string.Empty;
+
+    [Parameter]
+    public string? FormattedValue { get; set; }
+
+    [Parameter]
+    public decimal? NumericValue { get; set; }
+
+    [Parameter]
+    public ReportKpiFormat ValueFormat { get; set; } = ReportKpiFormat.Currency;
+
+    [Parameter]
+    public decimal? DeltaPercentage { get; set; }
+
+    [Parameter]
+    public bool InvertDeltaColors { get; set; }
+
+    [Parameter]
+    public string ComparisonLabel { get; set; } = "vs período anterior";
+
+    [Parameter]
+    public string? Tooltip { get; set; }
+
+    [Parameter]
+    public string? Subtitle { get; set; }
+
+    [Parameter]
+    public bool Highlight { get; set; }
+
+    [Parameter]
+    public bool IsLoading { get; set; }
+
+    private string DisplayValue
+    {
+        get
+        {
+            if (!string.IsNullOrWhiteSpace(FormattedValue))
+            {
+                return FormattedValue;
+            }
+
+            if (NumericValue.HasValue)
+            {
+                return ReportFormatting.FormatValue(NumericValue.Value, ValueFormat);
+            }
+
+            return "—";
+        }
+    }
+
+    private string DeltaBadgeCssClass
+    {
+        get
+        {
+            if (!DeltaPercentage.HasValue)
+            {
+                return "kpi-delta-neutral";
+            }
+
+            var rounded = Math.Round(DeltaPercentage.Value, 1, MidpointRounding.AwayFromZero);
+            if (rounded == 0m)
+            {
+                return "kpi-delta-neutral";
+            }
+
+            var isPositiveTrend = InvertDeltaColors ? rounded < 0m : rounded > 0m;
+            return isPositiveTrend ? "kpi-delta-positive" : "kpi-delta-negative";
+        }
+    }
+
+    private string DeltaSymbol
+    {
+        get
+        {
+            if (!DeltaPercentage.HasValue)
+            {
+                return "•";
+            }
+
+            var rounded = Math.Round(DeltaPercentage.Value, 1, MidpointRounding.AwayFromZero);
+            if (rounded > 0m)
+            {
+                return "▲";
+            }
+
+            if (rounded < 0m)
+            {
+                return "▼";
+            }
+
+            return "•";
+        }
+    }
+}
