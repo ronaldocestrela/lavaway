@@ -70,4 +70,21 @@ public sealed class PlatformRolePermissionsTests
         var result = PlatformRolePermissions.HasPermission(role, permission);
         Assert.Equal(expected, result);
     }
+
+    [Theory]
+    [InlineData(PlatformRole.SuperAdmin, true)]
+    [InlineData(PlatformRole.PlatformSupport, true)]
+    [InlineData(PlatformRole.PlatformBillingAdmin, true)]
+    [InlineData(PlatformRole.PlatformAuditor, true)]
+    [InlineData((PlatformRole)999, false)]
+    public void CanViewPlatformReports_ShouldRequireViewSystemMetricsPermission(PlatformRole role, bool expected)
+    {
+        Assert.Equal(expected, PlatformRolePermissions.CanViewPlatformReports(role));
+    }
+
+    [Fact]
+    public void PlatformAuthorizationPolicyNames_ShouldExposePlatformReportsPolicy()
+    {
+        Assert.Equal("PlatformReportsPolicy", PlatformAuthorizationPolicyNames.PlatformReports);
+    }
 }

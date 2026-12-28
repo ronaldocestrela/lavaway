@@ -1,0 +1,186 @@
+.report-period-filter {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 14px 16px;
+    border: 1px solid var(--lw-color-border, #e1e9e3);
+    border-radius: var(--lw-radius-panel, 12px);
+    background: var(--lw-color-surface, #ffffff);
+    box-shadow: var(--lw-shadow-card, 0 2px 6px rgba(30, 53, 43, 0.04));
+}
+
+.period-presets-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.period-preset-btn {
+    min-height: 32px;
+    padding: 0 12px;
+    border: 1px solid var(--lw-color-border-strong, #d8e3db);
+    border-radius: 999px;
+    background: var(--lw-color-surface-muted, #f8fafc);
+    color: #365148;
+    font-family: 'DM Sans', sans-serif;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.period-preset-btn:hover:not(:disabled) {
+    border-color: #a9c2b0;
+    background: #eef4ef;
+    color: var(--lw-color-text, #20352f);
+}
+
+.period-preset-btn.active {
+    border-color: #b5e466;
+    background: var(--lw-color-primary, #c6f277);
+    color: var(--lw-color-primary-ink, #17332c);
+    font-weight: 700;
+}
+
+.period-preset-btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+}
+
+.period-controls-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.period-inputs-group {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 8px;
+}
+
+.period-date-field {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+}
+
+.period-field-label {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--lw-color-text-muted, #77867f);
+}
+
+.period-date-input {
+    min-height: 36px;
+    padding: 0 10px;
+    border: 1px solid var(--lw-color-border-strong, #d8e3db);
+    border-radius: var(--lw-radius-control, 6px);
+    background: var(--lw-color-surface, #ffffff);
+    color: var(--lw-color-text, #20352f);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+}
+
+.period-date-input.input-invalid {
+    border-color: var(--lw-color-danger, #b91c1c);
+    background: var(--lw-color-danger-surface, #fef2f2);
+}
+
+.period-date-separator {
+    padding-bottom: 8px;
+    color: var(--lw-color-text-muted, #77867f);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.period-apply-btn {
+    min-height: 36px;
+    padding: 0 14px;
+    border: 1px solid #b5e466;
+    border-radius: var(--lw-radius-control, 6px);
+    background: var(--lw-color-primary, #c6f277);
+    color: var(--lw-color-primary-ink, #17332c);
+    font-family: 'DM Sans', sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.15s ease, transform 0.15s ease;
+}
+
+.period-apply-btn:hover:not(:disabled) {
+    background: var(--lw-color-primary-hover, #b6e564);
+    transform: translateY(-1px);
+}
+
+.period-apply-btn:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+    transform: none;
+}
+
+.period-summary-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-height: 32px;
+    padding: 4px 10px;
+    border: 1px solid var(--lw-color-border, #e1e9e3);
+    border-radius: 999px;
+    background: var(--lw-color-surface-muted, #f8fafc);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+    color: #365148;
+}
+
+.period-summary-days {
+    padding: 2px 6px;
+    border-radius: 999px;
+    background: var(--lw-color-success-surface, #ecfdf5);
+    color: var(--lw-color-success, #047857);
+    font-weight: 700;
+}
+
+.period-validation-error {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 12px;
+    border: 1px solid #fecaca;
+    border-radius: var(--lw-radius-control, 6px);
+    background: var(--lw-color-danger-surface, #fef2f2);
+    color: var(--lw-color-danger, #b91c1c);
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.period-error-icon {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+    .period-inputs-group {
+        width: 100%;
+    }
+
+    .period-date-field {
+        flex: 1 1 130px;
+    }
+
+    .period-apply-btn {
+        width: 100%;
+    }
+
+    .period-summary-chip {
+        width: 100%;
+        justify-content: space-between;
+    }
+}
