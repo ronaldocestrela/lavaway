@@ -162,44 +162,27 @@
     {
         <section class="washes-report-section" aria-label="Relatório quantitativo de lavagens por dia">
             <div class="washes-filter-toolbar">
+                <span class="washes-filter-label">Status</span>
                 <div class="washes-status-filter" role="group" aria-label="Filtrar lavagens por status">
                     <button type="button"
                             class="status-pill-btn @(_washStatusFilter == DailyWashStatusFilter.All ? "active" : "")"
+                            aria-pressed="@(_washStatusFilter == DailyWashStatusFilter.All ? "true" : "false")"
                             @onclick="() => ChangeWashStatusFilterAsync(DailyWashStatusFilter.All)">
                         Todas
                     </button>
                     <button type="button"
                             class="status-pill-btn @(_washStatusFilter == DailyWashStatusFilter.Completed ? "active" : "")"
+                            aria-pressed="@(_washStatusFilter == DailyWashStatusFilter.Completed ? "true" : "false")"
                             @onclick="() => ChangeWashStatusFilterAsync(DailyWashStatusFilter.Completed)">
                         Concluídas
                     </button>
                     <button type="button"
                             class="status-pill-btn @(_washStatusFilter == DailyWashStatusFilter.InProgress ? "active" : "")"
+                            aria-pressed="@(_washStatusFilter == DailyWashStatusFilter.InProgress ? "true" : "false")"
                             @onclick="() => ChangeWashStatusFilterAsync(DailyWashStatusFilter.InProgress)">
                         Em Andamento
                     </button>
                 </div>
-
-                @if (_dailyWashReport is not null)
-                {
-                    <div class="closing-summary-chips">
-                        <span class="summary-pill">
-                            Média/dia ativo: <strong>@ReportFormatting.FormatValue(_dailyWashReport.AverageWashesPerActiveDay, ReportKpiFormat.Number)</strong>
-                        </span>
-                        <span class="summary-pill">
-                            Dias com movimento: <strong>@_dailyWashReport.ActiveDaysCount</strong> de @_dailyWashReport.TotalDays
-                        </span>
-                        <span class="summary-pill">
-                            Concluídas: <strong>@_dailyWashReport.CompletedCount</strong>
-                        </span>
-                        <span class="summary-pill">
-                            Retiradas: <strong>@_dailyWashReport.PickedUpCount</strong>
-                        </span>
-                        <span class="summary-pill">
-                            Em andamento: <strong>@_dailyWashReport.InProgressCount</strong>
-                        </span>
-                    </div>
-                }
             </div>
 
             @if (_dailyWashReport is null)
@@ -211,24 +194,47 @@
             }
             else
             {
-                <div class="kpi-grid kpi-grid-1-featured">
-                    <ReportKpiCard Title="Total de Lavagens no Período"
-                                   NumericValue="@_dailyWashReport.TotalWashes.CurrentValue"
-                                   ValueFormat="ReportKpiFormat.Integer"
-                                   DeltaPercentage="@_dailyWashReport.TotalWashes.DeltaPercentage"
-                                   Subtitle="@($"{ReportFormatting.FormatValue(_dailyWashReport.AverageWashesPerActiveDay, ReportKpiFormat.Number)} lavagens/dia ativo · {_dailyWashReport.ActiveDaysCount} de {_dailyWashReport.TotalDays} dias com movimento")"
-                                   Highlight="true"
-                                   Tooltip="Quantidade total de Ordens de Serviço criadas no período (horário oficial de Brasília), comparada ao período anterior equivalente." />
-                </div>
+                <section class="report-block" aria-label="Indicadores quantitativos de lavagens">
+                    <h2 class="block-heading">Resumo Quantitativo</h2>
+                    <div class="kpi-grid kpi-grid-4">
+                        <ReportKpiCard Title="Total de Lavagens"
+                                       NumericValue="@_dailyWashReport.TotalWashes.CurrentValue"
+                                       ValueFormat="ReportKpiFormat.Integer"
+                                       DeltaPercentage="@_dailyWashReport.TotalWashes.DeltaPercentage"
+                                       Subtitle="@($"Período anterior: {_dailyWashReport.TotalWashes.PreviousValue:N0}")"
+                                       Highlight="true"
+                                       Tooltip="Quantidade total de Ordens de Serviço criadas no período (horário oficial de Brasília), comparada ao período anterior equivalente." />
 
-                <ReportTimeSeriesChart Title="Lavagens por Dia"
-                                       Subtitle="Volume diário de Ordens de Serviço no período selecionado (incluindo dias sem movimento)"
-                                       Points="@DailyWashChartPoints"
-                                       Mode="ReportTimeSeriesMode.Bar"
-                                       PrimarySeriesLabel="Lavagens"
-                                       ValueFormat="ReportKpiFormat.Integer" />
+                        <ReportKpiCard Title="Média por Dia Ativo"
+                                       NumericValue="@_dailyWashReport.AverageWashesPerActiveDay"
+                                       ValueFormat="ReportKpiFormat.Number"
+                                       Subtitle="@($"{_dailyWashReport.ActiveDaysCount} de {_dailyWashReport.TotalDays} dias com movimento")"
+                                       Tooltip="Média de lavagens considerando apenas os dias que registraram pelo menos 1 Ordem de Serviço." />
 
-                <div class="section-panel">
+                        <ReportKpiCard Title="Concluídas"
+                                       NumericValue="@_dailyWashReport.CompletedCount"
+                                       ValueFormat="ReportKpiFormat.Integer"
+                                       Subtitle="@($"{_dailyWashReport.PickedUpCount:N0} retiradas")"
+                                       Tooltip="Ordens de Serviço que chegaram ao status Pronto para Retirada no período." />
+
+                        <ReportKpiCard Title="Em Andamento"
+                                       NumericValue="@_dailyWashReport.InProgressCount"
+                                       ValueFormat="ReportKpiFormat.Integer"
+                                       Subtitle="Aguardando, lavando ou acabamento"
+                                       Tooltip="Ordens de Serviço criadas no período que ainda não foram concluídas." />
+                    </div>
+                </section>
+
+                <section class="report-block" aria-label="Evolução diária de lavagens">
+                    <ReportTimeSeriesChart Title="Lavagens por Dia"
+                                           Subtitle="Volume diário de Ordens de Serviço no período selecionado (incluindo dias sem movimento)"
+                                           Points="@DailyWashChartPoints"
+                                           Mode="ReportTimeSeriesMode.Bar"
+                                           PrimarySeriesLabel="Lavagens"
+                                           ValueFormat="ReportKpiFormat.Integer" />
+                </section>
+
+                <section class="section-panel" aria-label="Consolidado dia a dia">
                     <div class="section-panel-header">
                         <h3>Consolidado Dia a Dia</h3>
                         <span class="section-count">@_dailyWashReport.TotalDays @(_dailyWashReport.TotalDays == 1 ? "dia" : "dias") · mais recente primeiro</span>
@@ -238,7 +244,7 @@
                         <table class="data-table washes-daily-table">
                             <thead>
                                 <tr>
-                                    <th class="col-expand"></th>
+                                    <th class="col-expand" aria-label="Expandir"></th>
                                     <th>Data</th>
                                     <th class="text-right">Total</th>
                                     <th class="text-right">Concluídas</th>
@@ -257,12 +263,14 @@
                                             @if (canExpand)
                                             {
                                                 <button type="button"
-                                                        class="expand-day-btn"
+                                                        class="expand-day-btn @(isExpanded ? "expanded" : "")"
                                                         aria-expanded="@(isExpanded ? "true" : "false")"
                                                         aria-label="@(isExpanded ? $"Recolher ordens de {ReportFormatting.FormatDate(day.Date)}" : $"Expandir ordens de {ReportFormatting.FormatDate(day.Date)}")"
                                                         @onclick:stopPropagation="true"
                                                         @onclick="() => ToggleWashDayExpandAsync(day)">
-                                                    @(isExpanded ? "▾" : "▸")
+                                                    <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+                                                        <path d="M6 3.5L10.5 8L6 12.5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" />
+                                                    </svg>
                                                 </button>
                                             }
                                         </td>
@@ -334,7 +342,7 @@
                             </tbody>
                         </table>
                     </div>
-                </div>
+                </section>
             }
         </section>
     }
