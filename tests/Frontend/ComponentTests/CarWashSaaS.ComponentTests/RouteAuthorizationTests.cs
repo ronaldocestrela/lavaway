@@ -132,6 +132,7 @@ public sealed class RouteAuthorizationTests : BunitContext
     [InlineData("http://localhost/loyalty", "http://localhost/login?returnUrl=loyalty")]
     [InlineData("http://localhost/subscriptions", "http://localhost/login?returnUrl=subscriptions")]
     [InlineData("http://localhost/reports", "http://localhost/login?returnUrl=reports")]
+    [InlineData("http://localhost/platform/reports", "http://localhost/login?returnUrl=platform%2Freports")]
     [InlineData("http://localhost/settings/profile", "http://localhost/login?returnUrl=settings%2Fprofile")]
     [InlineData("http://localhost/settings/services", "http://localhost/login?returnUrl=settings%2Fservices")]
     [InlineData("http://localhost/settings/team", "http://localhost/login?returnUrl=settings%2Fteam")]
@@ -167,6 +168,7 @@ public sealed class RouteAuthorizationTests : BunitContext
     [InlineData(typeof(NewWorkOrderPage), "Administrator,Receptionist")]
     [InlineData(typeof(InspectionPage), "Administrator,Receptionist,Operator")]
     [InlineData(typeof(PlatformCampaignsPage), "SuperAdmin,PlatformSupport,PlatformBillingAdmin,PlatformAuditor")]
+    [InlineData(typeof(PlatformReportsPage), "SuperAdmin,PlatformAuditor,PlatformSupport,PlatformBillingAdmin")]
     public void ProtectedPages_MustHaveAuthorizeAttributeWithProperRoles(Type pageType, string expectedRoles)
     {
         var authAttr = pageType.GetCustomAttribute<AuthorizeAttribute>();

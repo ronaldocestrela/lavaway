@@ -1,0 +1,454 @@
+@page "/platform/reports"
+@attribute [Authorize(Roles = "SuperAdmin,PlatformAuditor,PlatformSupport,PlatformBillingAdmin")]
+@inject PlatformObservabilityApiClient ObservabilityClient
+@inject IToastService Toast
+
+<PageTitle>Saúde &amp; Risco de Churn · Plataforma Lava Aê</PageTitle>
+
+<div class="platform-reports-page">
+    <PageHeading Eyebrow="INTELIGÊNCIA DA PLATAFORMA"
+                 Title="Saúde, Engajamento &amp; Risco de Churn"
+                 Subtitle="Identifique estabelecimentos inadimplentes, inativos ou com queda de engajamento para ação proativa de retenção.">
+        <Actions>
+            <ReportExportMenu OnExportCsv="HandleExportCsvAsync"
+                              OnExportPdf="HandleExportPdfAsync"
+                              Disabled="_isLoading" />
+        </Actions>
+    </PageHeading>
+
+    <div class="platform-filter-stack">
+        <ReportPeriodFilter StartDate="_startDate"
+                            EndDate="_endDate"
+                            SelectedPreset="_selectedPreset"
+                            Disabled="_isLoading"
+                            OnPeriodChanged="HandlePeriodChangedAsync" />
+
+        <section class="tenant-filters-bar" aria-label="Filtros de saúde de estabelecimentos">
+            <select class="filter-control" aria-label="Filtrar por faixa de risco" @bind="_selectedRiskLevel">
+                <option value="">Todas as faixas de risco</option>
+                <option value="HighRisk">Alto Risco</option>
+                <option value="Warning">Atenção</option>
+                <option value="Healthy">Saudável</option>
+            </select>
+
+            <select class="filter-control" aria-label="Filtrar por plano" @bind="_selectedPlanTier">
+                <option value="">Todos os planos</option>
+                <option value="Basic">Basic</option>
+                <option value="Pro">Pro</option>
+                <option value="Enterprise">Enterprise</option>
+                <option value="Trial">Trial</option>
+            </select>
+
+            <select class="filter-control" aria-label="Filtrar por status" @bind="_selectedStatus">
+                <option value="">Todos os status</option>
+                <option value="Active">Ativo</option>
+                <option value="Trial">Trial</option>
+                <option value="GracePeriod">Carência</option>
+                <option value="Delinquent">Inadimplente</option>
+                <option value="Canceled">Cancelado</option>
+            </select>
+
+            <input type="search"
+                   class="filter-control filter-search"
+                   placeholder="Buscar estabelecimento..."
+                   aria-label="Buscar estabelecimento por nome"
+                   @bind="_searchTerm" />
+
+            <label class="include-canceled-toggle">
+                <input type="checkbox" @bind="_includeCanceled" />
+                <span>Incluir cancelados</span>
+            </label>
+
+            <div class="filter-actions">
+                <button type="button"
+                        class="btn-primary filter-btn"
+                        disabled="@_isLoading"
+                        data-action="apply-filters"
+                        @onclick="LoadReportAsync">
+                    Filtrar
+                </button>
+                <button type="button"
+                        class="btn-secondary filter-btn"
+                        disabled="@_isLoading"
+                        data-action="clear-filters"
+                        @onclick="ClearFiltersAsync">
+                    Limpar
+                </button>
+            </div>
+        </section>
+    </div>
+
+    @if (!string.IsNullOrWhiteSpace(_errorMessage))
+    {
+        <div class="platform-alert-error" role="alert">
+            <span>@_errorMessage</span>
+            <button type="button" class="btn-retry" @onclick="LoadReportAsync">Tentar novamente</button>
+        </div>
+    }
+
+    @if (_isLoading)
+    {
+        <div class="platform-loading-state" role="status" aria-live="polite">
+            <div class="spinner" aria-hidden="true"></div>
+            <p>Consolidando saúde e risco de churn dos estabelecimentos...</p>
+        </div>
+    }
+    else if (_report is not null)
+    {
+        <section class="kpi-grid kpi-grid-4" aria-label="Indicadores de risco e retenção">
+            <ReportKpiCard Title="Alto Risco"
+                           NumericValue="@_report.HighRiskCount"
+                           ValueFormat="ReportKpiFormat.Integer"
+                           Subtitle="@($"de {_report.TotalTenants} estabelecimentos")"
+                           Tooltip="Assinatura inadimplente/carência ou 7+ dias sem OS após 48h da criação." />
+
+            <ReportKpiCard Title="Atenção"
+                           NumericValue="@_report.WarningCount"
+                           ValueFormat="ReportKpiFormat.Integer"
+                           Subtitle="Monitoramento prioritário"
+                           Tooltip="Queda > 40% nas OS, trial expirando em ≤ 3 dias ou WhatsApp offline." />
+
+            <ReportKpiCard Title="Saudáveis"
+                           NumericValue="@_report.HealthyCount"
+                           ValueFormat="ReportKpiFormat.Integer"
+                           Subtitle="@($"{_report.ActiveTenantsRatePercentage.ToString("N1", ReportFormatting.PtBr)}% ativos no período")"
+                           Tooltip="Estabelecimentos ativos ou em trial sem alertas disparados." />
+
+            <ReportKpiCard Title="MRR em Risco"
+                           NumericValue="@_report.MrrAtRisk"
+                           ValueFormat="ReportKpiFormat.Currency"
+                           Highlight="true"
+                           Subtitle="Receita mensal sob risco de churn"
+                           Tooltip="Soma do MRR dos estabelecimentos classificados em Alto Risco." />
+        </section>
+
+        <section class="tenants-health-panel" aria-label="Tabela de saúde por estabelecimento">
+            <header class="panel-header">
+                <div>
+                    <h2>Estabelecimentos (@_report.Tenants.Count)</h2>
+                    <p class="panel-subtitle">
+                        Comparativo: @ReportFormatting.FormatDate(_report.StartDate) — @ReportFormatting.FormatDate(_report.EndDate)
+                        vs @ReportFormatting.FormatDate(_report.PreviousPeriodStartDate) — @ReportFormatting.FormatDate(_report.PreviousPeriodEndDate)
+                    </p>
+                </div>
+            </header>
+
+            @if (_report.Tenants.Count == 0)
+            {
+                <div class="empty-state">
+                    <h3>Nenhum estabelecimento encontrado</h3>
+                    <p>Ajuste o período ou os filtros de risco, plano, status e busca.</p>
+                </div>
+            }
+            else
+            {
+                <div class="table-container">
+                    <table class="data-table">
+                        <thead>
+                            <tr>
+                                <th>Estabelecimento</th>
+                                <th>
+                                    <button type="button"
+                                            class="sort-header-btn"
+                                            data-sort="risk"
+                                            @onclick='() => ToggleSortAsync("risk")'>
+                                        Risco @GetSortArrow("risk")
+                                    </button>
+                                </th>
+                                <th>Plano &amp; Status</th>
+                                <th class="text-right">
+                                    <button type="button"
+                                            class="sort-header-btn"
+                                            data-sort="mrr"
+                                            @onclick='() => ToggleSortAsync("mrr")'>
+                                        MRR @GetSortArrow("mrr")
+                                    </button>
+                                </th>
+                                <th class="text-right">
+                                    <button type="button"
+                                            class="sort-header-btn"
+                                            data-sort="delta"
+                                            @onclick='() => ToggleSortAsync("delta")'>
+                                        OS no Período @GetSortArrow("delta")
+                                    </button>
+                                </th>
+                                <th class="text-right">
+                                    <button type="button"
+                                            class="sort-header-btn"
+                                            data-sort="inactivity"
+                                            @onclick='() => ToggleSortAsync("inactivity")'>
+                                        Inatividade @GetSortArrow("inactivity")
+                                    </button>
+                                </th>
+                                <th>WhatsApp</th>
+                                <th>Motivos de Risco</th>
+                                <th class="text-right">Ação</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var row in _report.Tenants)
+                            {
+                                <tr class="@GetRowCss(row.RiskLevel)">
+                                    <td>
+                                        <div class="tenant-name-cell">
+                                            <strong>@row.TenantName</strong>
+                                            @if (row.TrialEndsAtUtc.HasValue && row.SubscriptionStatus.Equals("Trial", StringComparison.OrdinalIgnoreCase))
+                                            {
+                                                <span class="tenant-sub">
+                                                    Trial até @row.TrialEndsAtUtc.Value.ToBrazilTime().ToString("dd/MM/yyyy", ReportFormatting.PtBr)
+                                                </span>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <span class="risk-badge @GetRiskBadgeCss(row.RiskLevel)">
+                                            @FormatRiskLevel(row.RiskLevel)
+                                        </span>
+                                    </td>
+                                    <td>
+                                        <div class="plan-status-cell">
+                                            <span class="plan-tag">@row.PlanTier</span>
+                                            <span class="status-text">@FormatSubscriptionStatus(row.SubscriptionStatus)</span>
+                                        </div>
+                                    </td>
+                                    <td class="text-right mono font-bold">
+                                        @ReportFormatting.FormatValue(row.MonthlyPrice, ReportKpiFormat.Currency)
+                                    </td>
+                                    <td class="text-right">
+                                        <div class="os-metric-cell">
+                                            <span class="mono font-bold">@row.WorkOrdersInPeriod</span>
+                                            @if (row.WorkOrdersDeltaPercentage.HasValue)
+                                            {
+                                                <span class="os-delta @(row.WorkOrdersDeltaPercentage.Value < 0m ? "delta-down" : "delta-up")">
+                                                    @ReportFormatting.FormatDelta(row.WorkOrdersDeltaPercentage.Value)
+                                                </span>
+                                            }
+                                            else
+                                            {
+                                                <span class="os-delta delta-neutral">ant: @row.PreviousPeriodWorkOrders</span>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td class="text-right mono">
+                                        @if (row.DaysSinceLastActivity.HasValue)
+                                        {
+                                            <span>@row.DaysSinceLastActivity.Value @(row.DaysSinceLastActivity.Value == 1 ? "dia" : "dias")</span>
+                                        }
+                                        else
+                                        {
+                                            <span class="text-muted">Sem OS</span>
+                                        }
+                                    </td>
+                                    <td>
+                                        <div class="whatsapp-cell">
+                                            <span class="wa-badge @GetWhatsAppCss(row.WhatsAppStatus)">@row.WhatsAppStatus</span>
+                                            @if (row.WhatsAppQuotaLimit > 0)
+                                            {
+                                                <span class="wa-quota">@row.WhatsAppQuotaUsed/@row.WhatsAppQuotaLimit</span>
+                                            }
+                                        </div>
+                                    </td>
+                                    <td>
+                                        @if (row.RiskReasons.Count == 0)
+                                        {
+                                            <span class="reason-pill reason-healthy">Operação regular</span>
+                                        }
+                                        else
+                                        {
+                                            <div class="reasons-list">
+                                                @foreach (var reason in row.RiskReasons)
+                                                {
+                                                    <span class="reason-pill @GetReasonCss(row.RiskLevel)">@reason</span>
+                                                }
+                                            </div>
+                                        }
+                                    </td>
+                                    <td class="text-right">
+                                        <a class="btn-tenant-action"
+                                           href="@GetTenantDetailUrl(row)"
+                                           title="Abrir estabelecimento na Gestão Global de Tenants">
+                                            Abrir Tenant ›
+                                        </a>
+                                    </td>
+                                </tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+            }
+        </section>
+    }
+</div>
+
+@code {
+    private DateOnly _startDate;
+    private DateOnly _endDate;
+    private ReportFilterPreset _selectedPreset = ReportFilterPreset.CurrentMonth;
+
+    private string _selectedRiskLevel = string.Empty;
+    private string _selectedPlanTier = string.Empty;
+    private string _selectedStatus = string.Empty;
+    private string _searchTerm = string.Empty;
+    private bool _includeCanceled;
+
+    private string _sortBy = "risk";
+    private string _sortDir = "desc";
+
+    private bool _isLoading = true;
+    private string? _errorMessage;
+    private PlatformTenantHealthReportDto? _report;
+
+    protected override async Task OnInitializedAsync()
+    {
+        (_startDate, _endDate) = ReportFormatting.ResolvePresetRange(ReportFilterPreset.CurrentMonth, BrazilTime.Today);
+        await LoadReportAsync();
+    }
+
+    private async Task HandlePeriodChangedAsync(ReportPeriodSelection selection)
+    {
+        _startDate = selection.StartDate;
+        _endDate = selection.EndDate;
+        _selectedPreset = selection.Preset;
+        await LoadReportAsync();
+    }
+
+    private async Task ClearFiltersAsync()
+    {
+        _selectedRiskLevel = string.Empty;
+        _selectedPlanTier = string.Empty;
+        _selectedStatus = string.Empty;
+        _searchTerm = string.Empty;
+        _includeCanceled = false;
+        _sortBy = "risk";
+        _sortDir = "desc";
+        await LoadReportAsync();
+    }
+
+    private async Task ToggleSortAsync(string column)
+    {
+        if (string.Equals(_sortBy, column, StringComparison.OrdinalIgnoreCase))
+        {
+            _sortDir = _sortDir == "desc" ? "asc" : "desc";
+        }
+        else
+        {
+            _sortBy = column;
+            _sortDir = "desc";
+        }
+
+        await LoadReportAsync();
+    }
+
+    private async Task LoadReportAsync()
+    {
+        _isLoading = true;
+        _errorMessage = null;
+
+        try
+        {
+            TenantHealthRiskLevel? parsedRisk = Enum.TryParse<TenantHealthRiskLevel>(_selectedRiskLevel, true, out var r)
+                ? r
+                : null;
+
+            _report = await ObservabilityClient.GetTenantHealthReportAsync(
+                startDate: _startDate,
+                endDate: _endDate,
+                preset: MapPreset(_selectedPreset),
+                riskLevel: parsedRisk,
+                planTier: string.IsNullOrWhiteSpace(_selectedPlanTier) ? null : _selectedPlanTier,
+                status: string.IsNullOrWhiteSpace(_selectedStatus) ? null : _selectedStatus,
+                search: string.IsNullOrWhiteSpace(_searchTerm) ? null : _searchTerm,
+                sortBy: _sortBy,
+                sortDir: _sortDir,
+                includeCanceled: _includeCanceled);
+        }
+        catch (Exception ex)
+        {
+            _errorMessage = $"Não foi possível carregar o relatório de saúde da plataforma: {ex.Message}";
+        }
+        finally
+        {
+            _isLoading = false;
+        }
+    }
+
+    private Task HandleExportCsvAsync()
+    {
+        Toast.ShowInfo("Exportação em CSV será habilitada na etapa R4.");
+        return Task.CompletedTask;
+    }
+
+    private Task HandleExportPdfAsync()
+    {
+        Toast.ShowInfo("Exportação em PDF será habilitada na etapa R4.");
+        return Task.CompletedTask;
+    }
+
+    private string GetSortArrow(string column)
+    {
+        if (!string.Equals(_sortBy, column, StringComparison.OrdinalIgnoreCase))
+        {
+            return "↕";
+        }
+
+        return _sortDir == "desc" ? "↓" : "↑";
+    }
+
+    private static string GetTenantDetailUrl(TenantHealthRowDto row) =>
+        $"platform/tenants?search={Uri.EscapeDataString(row.TenantName)}";
+
+    private static ReportPeriodPreset MapPreset(ReportFilterPreset preset) => preset switch
+    {
+        ReportFilterPreset.Today => ReportPeriodPreset.Today,
+        ReportFilterPreset.Last7Days => ReportPeriodPreset.Last7Days,
+        ReportFilterPreset.Last30Days => ReportPeriodPreset.Last30Days,
+        ReportFilterPreset.CurrentMonth => ReportPeriodPreset.CurrentMonth,
+        ReportFilterPreset.PreviousMonth => ReportPeriodPreset.PreviousMonth,
+        _ => ReportPeriodPreset.Custom
+    };
+
+    private static string FormatRiskLevel(TenantHealthRiskLevel level) => level switch
+    {
+        TenantHealthRiskLevel.HighRisk => "Alto Risco",
+        TenantHealthRiskLevel.Warning => "Atenção",
+        _ => "Saudável"
+    };
+
+    private static string GetRiskBadgeCss(TenantHealthRiskLevel level) => level switch
+    {
+        TenantHealthRiskLevel.HighRisk => "risk-high",
+        TenantHealthRiskLevel.Warning => "risk-warning",
+        _ => "risk-healthy"
+    };
+
+    private static string GetReasonCss(TenantHealthRiskLevel level) => level switch
+    {
+        TenantHealthRiskLevel.HighRisk => "reason-high",
+        TenantHealthRiskLevel.Warning => "reason-warning",
+        _ => "reason-healthy"
+    };
+
+    private static string GetRowCss(TenantHealthRiskLevel level) => level switch
+    {
+        TenantHealthRiskLevel.HighRisk => "row-high-risk",
+        TenantHealthRiskLevel.Warning => "row-warning",
+        _ => string.Empty
+    };
+
+    private static string FormatSubscriptionStatus(string status) => status.ToUpperInvariant() switch
+    {
+        "ACTIVE" => "Ativo",
+        "TRIAL" => "Trial",
+        "GRACEPERIOD" => "Carência",
+        "DELINQUENT" => "Inadimplente",
+        "CANCELED" => "Cancelado",
+        _ => status
+    };
+
+    private static string GetWhatsAppCss(string status) => status.ToUpperInvariant() switch
+    {
+        "CONNECTED" or "ONLINE" => "wa-online",
+        "OFFLINE" or "DISCONNECTED" => "wa-offline",
+        _ => "wa-neutral"
+    };
+}
