@@ -263,6 +263,85 @@ public sealed class FinancialReportApplicationService(
             TotalPages: totalPages));
     }
 
+    public async Task<Result<IReadOnlyList<FinancialTransactionRowDto>>> GetTransactionsForExportAsync(
+        Guid tenantId,
+        DateRangeQuery? query,
+        string? type = null,
+        string? paymentMethod = null,
+        string? search = null,
+        int maxRows = 5000,
+        DateOnly? referenceToday = null,
+        CancellationToken ct = default)
+    {
+        var rangeResult = ValidateTenantAndRange(tenantId, query, isManagerialView: true, referenceToday);
+        if (!rangeResult.IsSuccess)
+        {
+            return Result<IReadOnlyList<FinancialTransactionRowDto>>.Failure(rangeResult.Error!);
+        }
+
+        CashTransactionType? parsedType = null;
+        if (!string.IsNullOrWhiteSpace(type))
+        {
+            if (!Enum.TryParse<CashTransactionType>(type.Trim(), ignoreCase: true, out var validType) ||
+                !Enum.IsDefined(validType))
+            {
+                return Result<IReadOnlyList<FinancialTransactionRowDto>>.Failure(new Error(
+                    "Reports.InvalidTransactionType",
+                    $"Tipo de movimentação '{type}' inválido. Valores aceitos: Income, Supply, Bleed.",
+                    ErrorType.Validation));
+            }
+
+            parsedType = validType;
+        }
+
+        string? normalizedPaymentMethod = null;
+        if (!string.IsNullOrWhiteSpace(paymentMethod))
+        {
+            var trimmed = paymentMethod.Trim();
+            if (!PaymentMethodConstants.IsValid(trimmed))
+            {
+                return Result<IReadOnlyList<FinancialTransactionRowDto>>.Failure(new Error(
+                    "Reports.InvalidPaymentMethod",
+                    $"Forma de pagamento '{paymentMethod}' inválida.",
+                    ErrorType.Validation));
+            }
+
+            normalizedPaymentMethod = PaymentMethodConstants.All
+                .First(m => m.Equals(trimmed, StringComparison.OrdinalIgnoreCase));
+        }
+
+        var normalizedSearch = string.IsNullOrWhiteSpace(search) ? null : search.Trim();
+        var clampedLimit = Math.Clamp(maxRows, 1, 10000);
+        var range = rangeResult.Value!;
+
+        var (items, _) = await repository.ListTransactionsPagedAsync(
+            tenantId,
+            range.StartUtc,
+            range.EndUtc,
+            parsedType,
+            normalizedPaymentMethod,
+            normalizedSearch,
+            page: 1,
+            pageSize: clampedLimit,
+            ct);
+
+        IReadOnlyList<FinancialTransactionRowDto> rows = items
+            .Select(t => new FinancialTransactionRowDto(
+                Id: t.Id,
+                OccurredAtUtc: t.OccurredAtUtc,
+                OccurredAtBrazil: t.OccurredAtUtc.ToBrazilTime(),
+                Type: t.Type.ToString(),
+                PaymentMethod: t.PaymentMethod,
+                Amount: t.Amount,
+                Description: t.Description,
+                WorkOrderId: t.WorkOrderId,
+                RegisteredByUserName: t.RegisteredByUserName,
+                ExternalReference: t.ExternalReference))
+            .ToList();
+
+        return Result<IReadOnlyList<FinancialTransactionRowDto>>.Success(rows);
+    }
+
     private static Result<ResolvedDateRange> ValidateTenantAndRange(
         Guid tenantId,
         DateRangeQuery? query,

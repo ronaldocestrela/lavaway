@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using CarWashSaaS.Api.Services.Reports;
 using CarWashSaaS.Billing.Application;
 using CarWashSaaS.Identity.Domain;
 using CarWashSaaS.Shared.Contracts;
@@ -104,6 +105,90 @@ public static class ReportsEndpoints
                 ? Results.Ok(result.Value)
                 : MapErrorToResult(result.Error!);
         });
+
+        financialGroup.MapGet("/export", async (
+            string? format,
+            DateOnly? startDate,
+            DateOnly? endDate,
+            ReportPeriodPreset? preset,
+            bool? onlyDivergent,
+            string? type,
+            string? paymentMethod,
+            string? search,
+            ICurrentTenantAccessor currentTenantAccessor,
+            FinancialReportApplicationService service,
+            ITenantStoreProfileLookup storeProfileLookup,
+            CancellationToken ct) =>
+        {
+            if (currentTenantAccessor.TenantId is not Guid tenantId)
+            {
+                return Results.Problem("A valid tenant is required.", statusCode: StatusCodes.Status403Forbidden);
+            }
+
+            var normalizedFormat = string.IsNullOrWhiteSpace(format) ? "csv" : format.Trim().ToLowerInvariant();
+            if (normalizedFormat is not ("csv" or "pdf"))
+            {
+                return Results.BadRequest(new
+                {
+                    Code = "Reports.InvalidExportFormat",
+                    Description = "Formato de exportação inválido. Utilize 'csv' ou 'pdf'."
+                });
+            }
+
+            var query = new DateRangeQuery(startDate, endDate, preset);
+
+            var summaryResult = await service.GetSummaryAsync(tenantId, query, isManagerialView: true, ct: ct);
+            if (!summaryResult.IsSuccess)
+            {
+                return MapErrorToResult(summaryResult.Error!);
+            }
+
+            var closingsResult = await service.GetClosingsAsync(
+                tenantId,
+                query,
+                onlyDivergent ?? false,
+                isManagerialView: true,
+                ct: ct);
+            if (!closingsResult.IsSuccess)
+            {
+                return MapErrorToResult(closingsResult.Error!);
+            }
+
+            var transactionsResult = await service.GetTransactionsForExportAsync(
+                tenantId,
+                query,
+                type,
+                paymentMethod,
+                search,
+                ct: ct);
+            if (!transactionsResult.IsSuccess)
+            {
+                return MapErrorToResult(transactionsResult.Error!);
+            }
+
+            var storeProfileResult = await storeProfileLookup.GetProfileAsync(tenantId, ct);
+            var storeProfile = storeProfileResult.IsSuccess ? storeProfileResult.Value : null;
+
+            var summary = summaryResult.Value!;
+            var fileName = $"lavaway-financeiro-{summary.StartDate:yyyy-MM-dd}-a-{summary.EndDate:yyyy-MM-dd}.{normalizedFormat}";
+
+            if (normalizedFormat == "pdf")
+            {
+                var pdfBytes = FinancialReportPdfGenerator.Generate(
+                    summary,
+                    closingsResult.Value!,
+                    transactionsResult.Value!,
+                    storeProfile);
+                return Results.File(pdfBytes, FinancialReportPdfGenerator.ContentType, fileName);
+            }
+
+            var csvBytes = FinancialReportCsvGenerator.Generate(
+                summary,
+                closingsResult.Value!,
+                transactionsResult.Value!,
+                storeProfile);
+            return Results.File(csvBytes, ReportCsvBuilder.ContentType, fileName);
+        }).RequireAuthorization(AuthorizationPolicyNames.ExportReports);
 
         return app;
     }
