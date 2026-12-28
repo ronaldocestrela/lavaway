@@ -17,7 +17,7 @@ namespace CarWashSaaS.Tenants.Infrastructure.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.9")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -89,6 +89,40 @@ namespace CarWashSaaS.Tenants.Infrastructure.Migrations
                         .IsUnique();
 
                     b.ToTable("CampaignLinks", (string)null);
+                });
+
+            modelBuilder.Entity("CarWashSaaS.Tenants.Domain.StoreOperatingDay", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<TimeOnly?>("AfternoonEnd")
+                        .HasColumnType("time");
+
+                    b.Property<TimeOnly?>("AfternoonStart")
+                        .HasColumnType("time");
+
+                    b.Property<int>("DayOfWeek")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsOpen")
+                        .HasColumnType("bit");
+
+                    b.Property<TimeOnly?>("MorningEnd")
+                        .HasColumnType("time");
+
+                    b.Property<TimeOnly?>("MorningStart")
+                        .HasColumnType("time");
+
+                    b.Property<Guid>("TenantId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("TenantId", "DayOfWeek")
+                        .IsUnique();
+
+                    b.ToTable("StoreOperatingHours", "tenants");
                 });
 
             modelBuilder.Entity("CarWashSaaS.Tenants.Domain.StoreProfile", b =>

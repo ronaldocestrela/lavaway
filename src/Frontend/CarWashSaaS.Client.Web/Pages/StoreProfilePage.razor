@@ -119,6 +119,98 @@
                 </div>
             </div>
 
+            <!-- Operating Hours Configuration Card -->
+            <div class="profile-card operating-hours-card">
+                <div class="operating-hours-header">
+                    <div>
+                        <span class="card-caption">ATENDIMENTO &amp; BOT DE AGENDAMENTO</span>
+                        <h3>Horários de Funcionamento</h3>
+                        <p class="operating-hours-subtitle">
+                            Informe os períodos de abertura da manhã e da tarde por dia da semana (ex.: 09:00 - 12:00, 14:00 - 15:30).
+                            O bot de WhatsApp respeitará automaticamente esses turnos.
+                        </p>
+                    </div>
+                    <button type="button"
+                            class="button button-primary"
+                            disabled="@_isSavingHours"
+                            @onclick="SaveOperatingHoursAsync">
+                        <span>@(_isSavingHours ? "Salvando..." : "Salvar Horários")</span>
+                    </button>
+                </div>
+
+                <div class="operating-hours-table">
+                    <div class="operating-hours-row operating-hours-row-head">
+                        <span>Dia</span>
+                        <span>Status</span>
+                        <span>Período Manhã</span>
+                        <span>Período Tarde</span>
+                        <span>Resumo</span>
+                    </div>
+
+                    @foreach (var row in _operatingDayRows)
+                    {
+                        <div class="operating-hours-row @(!row.IsOpen ? "is-closed" : "")">
+                            <div class="day-name">@OperatingHoursRules.GetDayDisplayName(row.DayOfWeek)</div>
+
+                            <label class="day-toggle">
+                                <input type="checkbox"
+                                       checked="@row.IsOpen"
+                                       @onchange="(e) => OnDayOpenChanged(row, e)" />
+                                <span>@(row.IsOpen ? "Aberto" : "Fechado")</span>
+                            </label>
+
+                            <div class="period-inputs">
+                                <input type="time"
+                                       class="time-field"
+                                       disabled="@(!row.IsOpen)"
+                                       value="@FormatTimeInput(row.MorningStart)"
+                                       @onchange="(e) => row.MorningStart = ParseTimeInput(e)" />
+                                <span class="time-sep">às</span>
+                                <input type="time"
+                                       class="time-field"
+                                       disabled="@(!row.IsOpen)"
+                                       value="@FormatTimeInput(row.MorningEnd)"
+                                       @onchange="(e) => row.MorningEnd = ParseTimeInput(e)" />
+                                @if (row.IsOpen && (row.MorningStart.HasValue || row.MorningEnd.HasValue))
+                                {
+                                    <button type="button"
+                                            class="clear-period-btn"
+                                            title="Limpar turno da manhã"
+                                            @onclick="() => { row.MorningStart = null; row.MorningEnd = null; }">
+                                        &times;
+                                    </button>
+                                }
+                            </div>
+
+                            <div class="period-inputs">
+                                <input type="time"
+                                       class="time-field"
+                                       disabled="@(!row.IsOpen)"
+                                       value="@FormatTimeInput(row.AfternoonStart)"
+                                       @onchange="(e) => row.AfternoonStart = ParseTimeInput(e)" />
+                                <span class="time-sep">às</span>
+                                <input type="time"
+                                       class="time-field"
+                                       disabled="@(!row.IsOpen)"
+                                       value="@FormatTimeInput(row.AfternoonEnd)"
+                                       @onchange="(e) => row.AfternoonEnd = ParseTimeInput(e)" />
+                                @if (row.IsOpen && (row.AfternoonStart.HasValue || row.AfternoonEnd.HasValue))
+                                {
+                                    <button type="button"
+                                            class="clear-period-btn"
+                                            title="Limpar turno da tarde"
+                                            @onclick="() => { row.AfternoonStart = null; row.AfternoonEnd = null; }">
+                                        &times;
+                                    </button>
+                                }
+                            </div>
+
+                            <div class="period-preview mono">@OperatingHoursRules.FormatDayPeriods(row.ToDto())</div>
+                        </div>
+                    }
+                </div>
+            </div>
+
             @if (_showReceiptPreview)
             {
                 <!-- Live Interactive Preview Panel -->
@@ -184,6 +276,7 @@
 @code {
     private bool _isLoading = true;
     private bool _isSaving = false;
+    private bool _isSavingHours = false;
     private bool _isEditing = false;
     private bool _showReceiptPreview = false;
     private string? _pageErrorMessage;
@@ -191,6 +284,7 @@
     private StoreProfileDto? _currentProfile;
     private StoreProfileFormModel _formModel = new();
     private StoreProfileWizard? _wizardRef;
+    private List<OperatingDayRowModel> _operatingDayRows = [];
 
     protected override async Task OnInitializedAsync()
     {
@@ -208,6 +302,7 @@
             {
                 _formModel = StoreProfileFormModel.FromDto(_currentProfile);
                 _isEditing = false;
+                await LoadOperatingHoursAsync();
             }
             else
             {
@@ -278,6 +373,7 @@
 
             _formModel = StoreProfileFormModel.FromDto(_currentProfile);
             _isEditing = false;
+            await LoadOperatingHoursAsync();
         }
         catch (StoreProfileApiException ex)
         {
@@ -293,5 +389,93 @@
         {
             _isSaving = false;
         }
+    }
+
+    private async Task LoadOperatingHoursAsync()
+    {
+        try
+        {
+            var schedule = await Api.GetOperatingHoursAsync();
+            _operatingDayRows = schedule.Days.Select(OperatingDayRowModel.FromDto).ToList();
+        }
+        catch
+        {
+            var defaults = OperatingHoursRules.CreateDefaultSchedule();
+            _operatingDayRows = defaults.Days.Select(OperatingDayRowModel.FromDto).ToList();
+        }
+    }
+
+    private async Task SaveOperatingHoursAsync()
+    {
+        _isSavingHours = true;
+        try
+        {
+            var request = new UpdateOperatingHoursRequest(_operatingDayRows.Select(r => r.ToDto()).ToArray());
+            var updated = await Api.UpdateOperatingHoursAsync(request);
+            _operatingDayRows = updated.Days.Select(OperatingDayRowModel.FromDto).ToList();
+            ToastService.ShowSuccess("Horários de funcionamento salvos com sucesso!");
+        }
+        catch (StoreProfileApiException ex)
+        {
+            ToastService.ShowError(ex.Message);
+        }
+        catch (Exception)
+        {
+            ToastService.ShowError("Não foi possível salvar os horários de funcionamento. Tente novamente.");
+        }
+        finally
+        {
+            _isSavingHours = false;
+        }
+    }
+
+    private static void OnDayOpenChanged(OperatingDayRowModel row, ChangeEventArgs e)
+    {
+        var isOpen = e.Value is bool b && b;
+        row.IsOpen = isOpen;
+        if (isOpen && !row.MorningStart.HasValue && !row.MorningEnd.HasValue && !row.AfternoonStart.HasValue && !row.AfternoonEnd.HasValue)
+        {
+            row.MorningStart = new TimeOnly(8, 0);
+            row.MorningEnd = new TimeOnly(12, 0);
+            row.AfternoonStart = new TimeOnly(14, 0);
+            row.AfternoonEnd = new TimeOnly(18, 0);
+        }
+    }
+
+    private static string FormatTimeInput(TimeOnly? value) =>
+        value.HasValue ? value.Value.ToString("HH\\:mm") : string.Empty;
+
+    private static TimeOnly? ParseTimeInput(ChangeEventArgs e)
+    {
+        var raw = e.Value?.ToString();
+        return TimeOnly.TryParse(raw, out var parsed) ? parsed : null;
+    }
+
+    private sealed class OperatingDayRowModel
+    {
+        public DayOfWeek DayOfWeek { get; set; }
+        public bool IsOpen { get; set; }
+        public TimeOnly? MorningStart { get; set; }
+        public TimeOnly? MorningEnd { get; set; }
+        public TimeOnly? AfternoonStart { get; set; }
+        public TimeOnly? AfternoonEnd { get; set; }
+
+        public static OperatingDayRowModel FromDto(OperatingDayDto dto) => new()
+        {
+            DayOfWeek = dto.DayOfWeek,
+            IsOpen = dto.IsOpen,
+            MorningStart = dto.MorningStart,
+            MorningEnd = dto.MorningEnd,
+            AfternoonStart = dto.AfternoonStart,
+            AfternoonEnd = dto.AfternoonEnd
+        };
+
+        public OperatingDayDto ToDto() => new(
+            DayOfWeek,
+            IsOpen,
+            IsOpen ? MorningStart : null,
+            IsOpen ? MorningEnd : null,
+            IsOpen ? AfternoonStart : null,
+            IsOpen ? AfternoonEnd : null);
     }
 }

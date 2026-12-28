@@ -230,6 +230,39 @@ public static class TenantEndpoints
                 : Results.File(logo.Content, logo.ContentType);
         }).AllowAnonymous();
 
+        group.MapGet("/operating-hours", async (
+            ICurrentTenantAccessor currentTenantAccessor,
+            StoreOperatingHoursApplicationService service,
+            CancellationToken ct) =>
+        {
+            if (currentTenantAccessor.TenantId is not Guid tenantId)
+            {
+                return Results.Problem("A valid tenant is required.", statusCode: StatusCodes.Status403Forbidden);
+            }
+
+            var result = await service.GetOperatingHoursAsync(tenantId, ct);
+            return result.IsSuccess
+                ? Results.Ok(result.Value)
+                : Results.BadRequest(new { result.Error!.Code, result.Error.Description });
+        }).RequireAuthorization();
+
+        group.MapPut("/operating-hours", async (
+            UpdateOperatingHoursRequest request,
+            ICurrentTenantAccessor currentTenantAccessor,
+            StoreOperatingHoursApplicationService service,
+            CancellationToken ct) =>
+        {
+            if (currentTenantAccessor.TenantId is not Guid tenantId)
+            {
+                return Results.Problem("A valid tenant is required.", statusCode: StatusCodes.Status403Forbidden);
+            }
+
+            var result = await service.UpdateOperatingHoursAsync(tenantId, request, ct);
+            return result.IsSuccess
+                ? Results.Ok(result.Value)
+                : Results.BadRequest(new { result.Error!.Code, result.Error.Description });
+        }).RequireAuthorization(AuthorizationPolicyNames.Administrator);
+
         return app;
     }
 

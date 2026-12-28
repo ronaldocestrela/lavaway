@@ -475,3 +475,143 @@ h1 {
         gap: 12px;
     }
 }
+
+/* Operating Hours Card */
+.operating-hours-card {
+    margin-top: 20px;
+}
+
+.operating-hours-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 16px;
+    margin-bottom: 18px;
+}
+
+.operating-hours-header h3 {
+    margin: 4px 0 6px;
+    font: 750 18px/1.2 'Manrope', sans-serif;
+    color: #20352f;
+}
+
+.operating-hours-subtitle {
+    margin: 0;
+    font-size: 12px;
+    color: #6b7e75;
+    max-width: 620px;
+}
+
+.operating-hours-table {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+}
+
+.operating-hours-row {
+    display: grid;
+    grid-template-columns: 140px 100px 1fr 1fr 180px;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border: 1px solid #e7eee9;
+    border-radius: 8px;
+    background: #fcfdfc;
+}
+
+.operating-hours-row-head {
+    background: #f3f7f4;
+    border-color: #dde7e0;
+    font: 600 10px/1 'IBM Plex Mono', monospace;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+    color: #6f8278;
+}
+
+.operating-hours-row.is-closed {
+    background: #f8faf9;
+    opacity: 0.72;
+}
+
+.day-name {
+    font-size: 13px;
+    font-weight: 700;
+    color: #20352f;
+}
+
+.day-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    font-weight: 600;
+    color: #2d443c;
+    cursor: pointer;
+}
+
+.period-inputs {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.time-field {
+    padding: 6px 8px;
+    border: 1px solid #d5e0d9;
+    border-radius: 6px;
+    background: #fff;
+    font: 500 12px 'IBM Plex Mono', monospace;
+    color: #1f342d;
+}
+
+.time-field:disabled {
+    background: #eff4f1;
+    color: #93a39a;
+}
+
+.time-sep {
+    font-size: 11px;
+    color: #7c8f85;
+}
+
+.clear-period-btn {
+    border: none;
+    background: #eef3ef;
+    color: #5e7268;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    cursor: pointer;
+    font-size: 14px;
+    line-height: 1;
+}
+
+.clear-period-btn:hover {
+    background: #dce6df;
+    color: #1f342d;
+}
+
+.period-preview {
+    font-size: 11px;
+    color: #3a5248;
+    text-align: right;
+}
+
+@media (max-width: 960px) {
+    .operating-hours-header {
+        flex-direction: column;
+    }
+
+    .operating-hours-row-head {
+        display: none;
+    }
+
+    .operating-hours-row {
+        grid-template-columns: 1fr;
+        gap: 8px;
+    }
+
+    .period-preview {
+        text-align: left;
+    }
+}

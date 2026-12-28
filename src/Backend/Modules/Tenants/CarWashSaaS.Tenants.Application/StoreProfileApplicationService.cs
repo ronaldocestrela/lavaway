@@ -3,7 +3,9 @@ using CarWashSaaS.Tenants.Domain;
 
 namespace CarWashSaaS.Tenants.Application;
 
-public sealed class StoreProfileApplicationService(IStoreProfileRepository repository) : ITenantStoreProfileLookup
+public sealed class StoreProfileApplicationService(
+    IStoreProfileRepository repository,
+    IStoreOperatingHoursRepository? operatingHoursRepository = null) : ITenantStoreProfileLookup
 {
     public async Task<Result<StoreProfileDto>> GetProfileAsync(Guid tenantId, CancellationToken ct = default)
     {
@@ -85,6 +87,19 @@ public sealed class StoreProfileApplicationService(IStoreProfileRepository repos
         }
 
         await repository.AddAsync(result.Value!, ct);
+
+        if (operatingHoursRepository is not null)
+        {
+            var existingHours = await operatingHoursRepository.GetByTenantIdAsync(tenantId, ct);
+            if (existingHours.Count == 0)
+            {
+                await operatingHoursRepository.ReplaceForTenantAsync(
+                    tenantId,
+                    StoreOperatingDay.CreateDefaultWeek(tenantId),
+                    ct);
+            }
+        }
+
         return result;
     }
 

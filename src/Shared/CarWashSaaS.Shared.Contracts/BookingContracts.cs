@@ -71,7 +71,8 @@ public sealed record BookingSummaryDto(
 
 public sealed record RescheduleBookingRequest(
     DateOnly NewDate,
-    TimeOnly NewTime);
+    TimeOnly NewTime,
+    bool AllowOutsideOperatingHours = false);
 
 public sealed record SendBookingReminderRequest(
     string ReminderType);
@@ -105,7 +106,8 @@ public sealed record CreateManualBookingRequest(
     Guid ServiceId,
     DateOnly ScheduledDate,
     TimeOnly ScheduledTime,
-    string? Notes);
+    string? Notes,
+    bool AllowOutsideOperatingHours = false);
 
 public sealed record BookingCheckInContextDto(
     Guid BookingId,

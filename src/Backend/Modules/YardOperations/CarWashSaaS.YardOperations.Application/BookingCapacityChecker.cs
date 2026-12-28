@@ -4,26 +4,54 @@ namespace CarWashSaaS.YardOperations.Application;
 
 public sealed class BookingCapacityChecker(
     IYardCapacityRepository capacityRepository,
-    IBookingRepository bookingRepository)
+    IBookingRepository bookingRepository,
+    ITenantOperatingHoursLookup? operatingHoursLookup = null)
 {
     private const int DefaultTotalBoxes = 2;
-    private static readonly TimeOnly[] StandardOperatingHours =
-    [
-        new(8, 0),
-        new(9, 0),
-        new(10, 0),
-        new(11, 0),
-        new(13, 0),
-        new(14, 0),
-        new(15, 0),
-        new(16, 0),
-        new(17, 0)
-    ];
 
     public async Task<int> GetTotalBoxesAsync(Guid tenantId, CancellationToken ct = default)
     {
         var capacity = await capacityRepository.GetByTenantAsync(tenantId, ct);
         return capacity is not null && capacity.TotalBoxes > 0 ? capacity.TotalBoxes : DefaultTotalBoxes;
+    }
+
+    public async Task<OperatingHoursScheduleDto> GetOperatingHoursAsync(Guid tenantId, CancellationToken ct = default)
+    {
+        if (operatingHoursLookup is not null)
+        {
+            var result = await operatingHoursLookup.GetOperatingHoursAsync(tenantId, ct);
+            if (result.IsSuccess && result.Value is not null)
+            {
+                return result.Value;
+            }
+        }
+
+        return OperatingHoursRules.CreateDefaultSchedule();
+    }
+
+    public async Task<Result> ValidateOperatingHoursAsync(
+        Guid tenantId,
+        DateOnly date,
+        TimeOnly startTime,
+        CancellationToken ct = default)
+    {
+        var schedule = await GetOperatingHoursAsync(tenantId, ct);
+        var day = OperatingHoursRules.GetDay(schedule, date.DayOfWeek);
+
+        if (OperatingHoursRules.IsWithinOperatingHours(day, startTime))
+        {
+            return Result.Success();
+        }
+
+        var dayName = OperatingHoursRules.GetDayDisplayName(date.DayOfWeek);
+        var description = !day.IsOpen
+            ? $"O estabelecimento não funciona em {dayName} ({date:dd/MM})."
+            : $"O horário {startTime:HH\\:mm} está fora do período de atendimento em {dayName} ({OperatingHoursRules.FormatDayPeriods(day)}).";
+
+        return Result.Failure(new Error(
+            "booking.outside_operating_hours",
+            description,
+            ErrorType.Validation));
     }
 
     public async Task<IReadOnlyList<AvailableTimeSlotDto>> GetAvailableSlotsAsync(
@@ -32,12 +60,21 @@ public sealed class BookingCapacityChecker(
         int durationMinutes,
         CancellationToken ct = default)
     {
+        var schedule = await GetOperatingHoursAsync(tenantId, ct);
+        var day = OperatingHoursRules.GetDay(schedule, date.DayOfWeek);
+        var candidateStarts = OperatingHoursRules.GenerateSlotStartTimes(day, OperatingHoursRules.DefaultSlotStepMinutes);
+
+        if (candidateStarts.Count == 0)
+        {
+            return [];
+        }
+
         var totalBoxes = await GetTotalBoxesAsync(tenantId, ct);
         var slots = new List<AvailableTimeSlotDto>();
         var today = BrazilTime.Today;
         var currentTime = BrazilTime.CurrentTime;
 
-        foreach (var start in StandardOperatingHours)
+        foreach (var start in candidateStarts)
         {
             if (date == today && start <= currentTime.AddMinutes(15))
             {
