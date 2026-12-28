@@ -10,14 +10,15 @@
     align-items: center;
     justify-content: center;
     gap: 6px;
-    min-height: 36px;
-    padding: 0 14px;
+    min-height: 40px;
+    padding: 0 16px;
     border-radius: var(--lw-radius-control, 6px);
     font-family: 'DM Sans', sans-serif;
     font-size: 13px;
     font-weight: 700;
+    white-space: nowrap;
     cursor: pointer;
-    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
 }
 
 .export-btn-csv {
@@ -33,14 +34,16 @@
 }
 
 .export-btn-pdf {
-    border: 1px solid #17332c;
-    background: #17332c;
-    color: #ffffff;
+    border: 1px solid #b5e466;
+    background: var(--lw-color-primary, #c6f277);
+    color: var(--lw-color-primary-ink, #17332c);
 }
 
 .export-btn-pdf:hover:not(:disabled) {
-    background: #22473e;
-    border-color: #22473e;
+    border-color: #a3d856;
+    background: var(--lw-color-primary-hover, #b6e564);
+    color: var(--lw-color-primary-ink, #17332c);
+    box-shadow: 0 4px 12px rgba(30, 53, 43, 0.08);
     transform: translateY(-1px);
 }
 
@@ -67,4 +70,15 @@
 
 @keyframes export-spin {
     to { transform: rotate(360deg); }
+}
+
+@media (max-width: 760px) {
+    .report-export-menu {
+        width: 100%;
+    }
+
+    .export-btn {
+        flex: 1 1 0;
+        min-height: 44px;
+    }
 }

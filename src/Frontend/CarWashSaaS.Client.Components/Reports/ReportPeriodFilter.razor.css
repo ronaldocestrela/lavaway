@@ -78,8 +78,8 @@
 }
 
 .period-date-input {
-    min-height: 36px;
-    padding: 0 10px;
+    min-height: 40px;
+    padding: 0 12px;
     border: 1px solid var(--lw-color-border-strong, #d8e3db);
     border-radius: var(--lw-radius-control, 6px);
     background: var(--lw-color-surface, #ffffff);
@@ -94,15 +94,15 @@
 }
 
 .period-date-separator {
-    padding-bottom: 8px;
+    padding-bottom: 10px;
     color: var(--lw-color-text-muted, #77867f);
     font-size: 12px;
     font-weight: 600;
 }
 
 .period-apply-btn {
-    min-height: 36px;
-    padding: 0 14px;
+    min-height: 40px;
+    padding: 0 16px;
     border: 1px solid #b5e466;
     border-radius: var(--lw-radius-control, 6px);
     background: var(--lw-color-primary, #c6f277);
@@ -111,11 +111,13 @@
     font-size: 13px;
     font-weight: 700;
     cursor: pointer;
-    transition: background-color 0.15s ease, transform 0.15s ease;
+    transition: background-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
 }
 
 .period-apply-btn:hover:not(:disabled) {
+    border-color: #a3d856;
     background: var(--lw-color-primary-hover, #b6e564);
+    box-shadow: 0 4px 12px rgba(30, 53, 43, 0.08);
     transform: translateY(-1px);
 }
 
