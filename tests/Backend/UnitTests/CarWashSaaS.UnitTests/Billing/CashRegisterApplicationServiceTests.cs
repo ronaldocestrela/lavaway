@@ -310,4 +310,102 @@ public sealed class CashRegisterApplicationServiceTests
         Assert.False(result.IsSuccess);
         Assert.Equal("cash_register.already_closed", result.Error!.Code);
     }
+
+    private sealed class FakeUserDisplayNameResolver(IReadOnlyDictionary<Guid, string> names) : IUserDisplayNameResolver
+    {
+        public Task<string?> ResolveDisplayNameAsync(Guid tenantId, Guid? userId, string? email = null, CancellationToken ct = default)
+        {
+            if (userId.HasValue && names.TryGetValue(userId.Value, out var name))
+            {
+                return Task.FromResult<string?>(name);
+            }
+
+            return Task.FromResult<string?>(null);
+        }
+
+        public Task<IReadOnlyDictionary<Guid, string>> ResolveDisplayNamesAsync(Guid tenantId, IEnumerable<Guid> userIds, CancellationToken ct = default)
+        {
+            var result = new Dictionary<Guid, string>();
+            foreach (var id in userIds)
+            {
+                if (names.TryGetValue(id, out var name))
+                {
+                    result[id] = name;
+                }
+            }
+
+            return Task.FromResult<IReadOnlyDictionary<Guid, string>>(result);
+        }
+    }
+
+    [Fact]
+    public async Task GetDailySummary_ResolvesLegacyGuidUserNames_AndPreservesRealNames()
+    {
+        var cashRepo = new FakeCashTransactionRepository();
+        var closingRepo = new FakeDailyCashClosingRepository();
+        var settlementService = new FakeSettlementService();
+
+        var legacyOperatorId = Guid.NewGuid();
+        var legacyManagerId = Guid.NewGuid();
+        var resolver = new FakeUserDisplayNameResolver(new Dictionary<Guid, string>
+        {
+            [legacyOperatorId] = "Maria Oliveira",
+            [legacyManagerId] = "Carlos Gestor"
+        });
+
+        var service = new CashRegisterApplicationService(
+            cashRepo,
+            closingRepo,
+            settlementService,
+            userDisplayNameResolver: resolver);
+
+        var date = new DateOnly(2026, 10, 5);
+        var occurredAt = new DateTimeOffset(2026, 10, 5, 14, 0, 0, TimeSpan.Zero);
+
+        cashRepo.Transactions.Add(CashTransaction.CreateSupply(
+            _tenantId, 50m, "Fundo de troco", occurredAt, registeredByUserId: null, registeredByUserName: legacyOperatorId.ToString()).Value!);
+        cashRepo.Transactions.Add(CashTransaction.CreateBleed(
+            _tenantId, 20m, "Compra produto", occurredAt, registeredByUserId: _userId, registeredByUserName: "João Silva").Value!);
+
+        closingRepo.Closings.Add(DailyCashClosing.Close(
+            _tenantId, date, Guid.Empty, legacyManagerId.ToString(), 0m, 0m, 0m, 0m, 0m, 50m, 20m).Value!);
+
+        var result = await service.GetDailySummaryAsync(_tenantId, date);
+
+        Assert.True(result.IsSuccess);
+        var summary = result.Value!;
+        Assert.Equal("Carlos Gestor", summary.ClosedByUserName);
+        Assert.Equal("Maria Oliveira", summary.Transactions[0].RegisteredByUserName);
+        Assert.Equal("João Silva", summary.Transactions[1].RegisteredByUserName);
+    }
+
+    [Fact]
+    public async Task ListRecentClosings_ResolvesLegacyGuidClosedByUserName()
+    {
+        var cashRepo = new FakeCashTransactionRepository();
+        var closingRepo = new FakeDailyCashClosingRepository();
+        var settlementService = new FakeSettlementService();
+
+        var legacyManagerId = Guid.NewGuid();
+        var resolver = new FakeUserDisplayNameResolver(new Dictionary<Guid, string>
+        {
+            [legacyManagerId] = "Ana Gerente"
+        });
+
+        var service = new CashRegisterApplicationService(
+            cashRepo,
+            closingRepo,
+            settlementService,
+            userDisplayNameResolver: resolver);
+
+        var date = new DateOnly(2026, 10, 5);
+        closingRepo.Closings.Add(DailyCashClosing.Close(
+            _tenantId, date, Guid.Empty, legacyManagerId.ToString(), 100m, 50m, 50m, 0m, 0m, 0m, 0m).Value!);
+
+        var result = await service.ListRecentClosingsAsync(_tenantId);
+
+        Assert.True(result.IsSuccess);
+        Assert.Single(result.Value!);
+        Assert.Equal("Ana Gerente", result.Value![0].ClosedByUserName);
+    }
 }

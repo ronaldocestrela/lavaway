@@ -33,6 +33,18 @@ public sealed class TeamMemberRepository(YardOperationsDbContext dbContext) : IT
             .FirstOrDefaultAsync(member => member.TenantId == tenantId && member.Email == normalizedEmail, ct);
     }
 
+    public async Task<TeamMember?> GetByUserIdAsync(Guid tenantId, Guid userId, CancellationToken ct = default)
+    {
+        if (userId == Guid.Empty)
+        {
+            return null;
+        }
+
+        return await dbContext.TeamMembers
+            .AsNoTracking()
+            .FirstOrDefaultAsync(member => member.TenantId == tenantId && member.UserId == userId, ct);
+    }
+
     public async Task AddAsync(TeamMember teamMember, CancellationToken ct = default)
     {
         await dbContext.TeamMembers.AddAsync(teamMember, ct);

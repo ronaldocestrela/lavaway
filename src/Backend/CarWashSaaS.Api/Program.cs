@@ -150,6 +150,7 @@ builder.Services.AddHttpClient<MercadoPagoPixGatewayProvider>();
 builder.Services.AddScoped<IPixGatewayProvider, SimulatedPixGatewayProvider>();
 builder.Services.AddScoped<PixBillingApplicationService>();
 builder.Services.AddScoped<IPixBillingLookup>(sp => sp.GetRequiredService<PixBillingApplicationService>());
+builder.Services.AddScoped<IUserDisplayNameResolver, UserDisplayNameResolver>();
 builder.Services.AddScoped<ICashTransactionRepository, CashTransactionRepository>();
 builder.Services.AddScoped<IDailyCashClosingRepository, DailyCashClosingRepository>();
 builder.Services.AddScoped<CashRegisterApplicationService>();

@@ -133,6 +133,7 @@ public static class LoyaltyEndpoints
             ClaimsPrincipal user,
             ICurrentTenantAccessor currentTenantAccessor,
             LoyaltyApplicationService service,
+            IUserDisplayNameResolver userDisplayNameResolver,
             CancellationToken ct) =>
         {
             if (currentTenantAccessor.TenantId is not Guid tenantId)
@@ -140,7 +141,16 @@ public static class LoyaltyEndpoints
                 return Results.Problem("A valid tenant is required.", statusCode: StatusCodes.Status403Forbidden);
             }
 
-            var operatorName = user.Identity?.Name ?? "Administrador";
+            var idClaim = user.FindFirst("sub")?.Value ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+            var userId = Guid.TryParse(idClaim, out var parsedId) ? parsedId : (Guid?)null;
+            var email = user.FindFirst("email")?.Value ?? user.FindFirst(ClaimTypes.Email)?.Value;
+            var nameClaim = user.FindFirst("name")?.Value ?? user.FindFirst(ClaimTypes.Name)?.Value;
+
+            var operatorName = await userDisplayNameResolver.ResolveDisplayNameAsync(tenantId, userId, email, ct)
+                ?? (!string.IsNullOrWhiteSpace(nameClaim) && !Guid.TryParse(nameClaim, out _) ? nameClaim.Trim() : null)
+                ?? email
+                ?? "Administrador";
+
             var result = await service.AdjustBalanceAsync(tenantId, request, operatorName, ct);
             return result.IsSuccess
                 ? Results.Ok(result.Value)

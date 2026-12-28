@@ -16,6 +16,7 @@ public static class CashierEndpoints
             ClaimsPrincipal user,
             ICurrentTenantAccessor currentTenantAccessor,
             CashRegisterApplicationService service,
+            IUserDisplayNameResolver userDisplayNameResolver,
             CancellationToken ct) =>
         {
             if (currentTenantAccessor.TenantId is not Guid tenantId)
@@ -24,7 +25,7 @@ public static class CashierEndpoints
             }
 
             var userId = TryGetUserId(user);
-            var userName = user.Identity?.Name ?? "Operador";
+            var userName = await ResolveUserNameAsync(tenantId, user, userId, userDisplayNameResolver, "Operador", ct);
 
             var result = await service.RegisterWorkOrderPaymentAsync(tenantId, request, userId, userName, ct);
             return result.IsSuccess
@@ -37,6 +38,7 @@ public static class CashierEndpoints
             ClaimsPrincipal user,
             ICurrentTenantAccessor currentTenantAccessor,
             CashRegisterApplicationService service,
+            IUserDisplayNameResolver userDisplayNameResolver,
             CancellationToken ct) =>
         {
             if (currentTenantAccessor.TenantId is not Guid tenantId)
@@ -45,7 +47,7 @@ public static class CashierEndpoints
             }
 
             var userId = TryGetUserId(user);
-            var userName = user.Identity?.Name ?? "Operador";
+            var userName = await ResolveUserNameAsync(tenantId, user, userId, userDisplayNameResolver, "Operador", ct);
 
             var result = await service.RecordCashMovementAsync(tenantId, request, userId, userName, ct);
             return result.IsSuccess
@@ -76,6 +78,7 @@ public static class CashierEndpoints
             ClaimsPrincipal user,
             ICurrentTenantAccessor currentTenantAccessor,
             CashRegisterApplicationService service,
+            IUserDisplayNameResolver userDisplayNameResolver,
             CancellationToken ct) =>
         {
             if (currentTenantAccessor.TenantId is not Guid tenantId)
@@ -84,7 +87,7 @@ public static class CashierEndpoints
             }
 
             var userId = TryGetUserId(user) ?? Guid.Empty;
-            var userName = user.Identity?.Name ?? "Gestor";
+            var userName = await ResolveUserNameAsync(tenantId, user, userId == Guid.Empty ? null : userId, userDisplayNameResolver, "Gestor", ct);
 
             var result = await service.CloseDailyCashAsync(tenantId, request, userId, userName, ct);
             return result.IsSuccess
@@ -114,8 +117,41 @@ public static class CashierEndpoints
 
     private static Guid? TryGetUserId(ClaimsPrincipal user)
     {
-        var idClaim = user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
+        var idClaim = user.FindFirst("sub")?.Value
+            ?? user.FindFirst(ClaimTypes.NameIdentifier)?.Value;
         return Guid.TryParse(idClaim, out var id) ? id : null;
+    }
+
+    private static async Task<string> ResolveUserNameAsync(
+        Guid tenantId,
+        ClaimsPrincipal user,
+        Guid? userId,
+        IUserDisplayNameResolver userDisplayNameResolver,
+        string fallback,
+        CancellationToken ct)
+    {
+        var email = user.FindFirst("email")?.Value
+            ?? user.FindFirst(ClaimTypes.Email)?.Value;
+
+        var resolved = await userDisplayNameResolver.ResolveDisplayNameAsync(tenantId, userId, email, ct);
+        if (!string.IsNullOrWhiteSpace(resolved))
+        {
+            return resolved;
+        }
+
+        var nameClaim = user.FindFirst("name")?.Value
+            ?? user.FindFirst(ClaimTypes.Name)?.Value;
+        if (!string.IsNullOrWhiteSpace(nameClaim) && !Guid.TryParse(nameClaim, out _))
+        {
+            return nameClaim.Trim();
+        }
+
+        if (!string.IsNullOrWhiteSpace(email))
+        {
+            return email.Trim();
+        }
+
+        return fallback;
     }
 
     private static IResult MapErrorToResult(Error error) => error.Type switch
