@@ -154,7 +154,9 @@ builder.Services.AddScoped<IPixBillingLookup>(sp => sp.GetRequiredService<PixBil
 builder.Services.AddScoped<IUserDisplayNameResolver, UserDisplayNameResolver>();
 builder.Services.AddScoped<ICashTransactionRepository, CashTransactionRepository>();
 builder.Services.AddScoped<IDailyCashClosingRepository, DailyCashClosingRepository>();
+builder.Services.AddScoped<IFinancialReportRepository, FinancialReportRepository>();
 builder.Services.AddScoped<CashRegisterApplicationService>();
+builder.Services.AddScoped<FinancialReportApplicationService>();
 builder.Services.AddScoped<CommissionApplicationService>();
 builder.Services.AddScoped<ICommissionCalculationLookup>(sp => sp.GetRequiredService<CommissionApplicationService>());
 builder.Services.AddScoped<ILoyaltyProgramRepository, LoyaltyProgramRepository>();
@@ -413,6 +415,7 @@ app.MapBillingEndpoints();
 app.MapSaasBillingEndpoints();
 app.MapPublicSeoEndpoints();
 app.MapCashierEndpoints();
+app.MapReportsEndpoints();
 app.MapLoyaltyEndpoints();
 app.MapSubscriptionEndpoints();
 app.MapHub<YardHub>("/hubs/yard").RequireCors("Client");
