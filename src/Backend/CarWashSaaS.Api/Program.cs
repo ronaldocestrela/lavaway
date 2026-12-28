@@ -161,6 +161,7 @@ builder.Services.AddScoped<FinancialReportApplicationService>();
 builder.Services.AddScoped<CommissionApplicationService>();
 builder.Services.AddScoped<ICommissionCalculationLookup>(sp => sp.GetRequiredService<CommissionApplicationService>());
 builder.Services.AddYardOperationsCommissionSummaryLookup();
+builder.Services.AddYardOperationsDailyWashReport();
 builder.Services.AddScoped<ILoyaltyProgramRepository, LoyaltyProgramRepository>();
 builder.Services.AddScoped<ICustomerLoyaltyRepository, CustomerLoyaltyRepository>();
 builder.Services.AddScoped<LoyaltyApplicationService>();

@@ -3,6 +3,7 @@ using CarWashSaaS.Api.Services.Reports;
 using CarWashSaaS.Billing.Application;
 using CarWashSaaS.Identity.Domain;
 using CarWashSaaS.Shared.Contracts;
+using CarWashSaaS.YardOperations.Application;
 using Microsoft.AspNetCore.Authorization;
 
 namespace CarWashSaaS.Api.Endpoints;
@@ -187,6 +188,99 @@ public static class ReportsEndpoints
                 closingsResult.Value!,
                 transactionsResult.Value!,
                 storeProfile);
+            return Results.File(csvBytes, ReportCsvBuilder.ContentType, fileName);
+        }).RequireAuthorization(AuthorizationPolicyNames.ExportReports);
+
+        var washesGroup = app.MapGroup("/reports/washes")
+            .RequireAuthorization(AuthorizationPolicyNames.ViewOperationalReports);
+
+        washesGroup.MapGet("/daily", async (
+            DateOnly? startDate,
+            DateOnly? endDate,
+            ReportPeriodPreset? preset,
+            string? status,
+            ICurrentTenantAccessor currentTenantAccessor,
+            DailyWashReportApplicationService service,
+            CancellationToken ct) =>
+        {
+            if (currentTenantAccessor.TenantId is not Guid tenantId)
+            {
+                return Results.Problem("A valid tenant is required.", statusCode: StatusCodes.Status403Forbidden);
+            }
+
+            var query = new DateRangeQuery(startDate, endDate, preset);
+            var result = await service.GetDailyReportAsync(tenantId, query, status, ct: ct);
+
+            return result.IsSuccess
+                ? Results.Ok(result.Value)
+                : MapErrorToResult(result.Error!);
+        });
+
+        washesGroup.MapGet("/daily/{date}/orders", async (
+            DateOnly date,
+            string? status,
+            ICurrentTenantAccessor currentTenantAccessor,
+            DailyWashReportApplicationService service,
+            CancellationToken ct) =>
+        {
+            if (currentTenantAccessor.TenantId is not Guid tenantId)
+            {
+                return Results.Problem("A valid tenant is required.", statusCode: StatusCodes.Status403Forbidden);
+            }
+
+            var result = await service.GetDayOrdersAsync(tenantId, date, status, ct);
+
+            return result.IsSuccess
+                ? Results.Ok(result.Value)
+                : MapErrorToResult(result.Error!);
+        });
+
+        washesGroup.MapGet("/export", async (
+            string? format,
+            DateOnly? startDate,
+            DateOnly? endDate,
+            ReportPeriodPreset? preset,
+            string? status,
+            ICurrentTenantAccessor currentTenantAccessor,
+            DailyWashReportApplicationService service,
+            ITenantStoreProfileLookup storeProfileLookup,
+            CancellationToken ct) =>
+        {
+            if (currentTenantAccessor.TenantId is not Guid tenantId)
+            {
+                return Results.Problem("A valid tenant is required.", statusCode: StatusCodes.Status403Forbidden);
+            }
+
+            var normalizedFormat = string.IsNullOrWhiteSpace(format) ? "csv" : format.Trim().ToLowerInvariant();
+            if (normalizedFormat is not ("csv" or "pdf"))
+            {
+                return Results.BadRequest(new
+                {
+                    Code = "Reports.InvalidExportFormat",
+                    Description = "Formato de exportação inválido. Utilize 'csv' ou 'pdf'."
+                });
+            }
+
+            var query = new DateRangeQuery(startDate, endDate, preset);
+            var reportResult = await service.GetDailyReportAsync(tenantId, query, status, ct: ct);
+            if (!reportResult.IsSuccess)
+            {
+                return MapErrorToResult(reportResult.Error!);
+            }
+
+            var storeProfileResult = await storeProfileLookup.GetProfileAsync(tenantId, ct);
+            var storeProfile = storeProfileResult.IsSuccess ? storeProfileResult.Value : null;
+
+            var report = reportResult.Value!;
+            var fileName = $"lavaway-lavagens-{report.StartDate:yyyy-MM-dd}-a-{report.EndDate:yyyy-MM-dd}.{normalizedFormat}";
+
+            if (normalizedFormat == "pdf")
+            {
+                var pdfBytes = DailyWashReportPdfGenerator.Generate(report, storeProfile);
+                return Results.File(pdfBytes, DailyWashReportPdfGenerator.ContentType, fileName);
+            }
+
+            var csvBytes = DailyWashReportCsvGenerator.Generate(report, storeProfile);
             return Results.File(csvBytes, ReportCsvBuilder.ContentType, fileName);
         }).RequireAuthorization(AuthorizationPolicyNames.ExportReports);
 

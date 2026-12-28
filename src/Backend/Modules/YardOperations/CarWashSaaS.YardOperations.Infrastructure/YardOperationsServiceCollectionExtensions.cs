@@ -17,4 +17,11 @@ public static class YardOperationsServiceCollectionExtensions
         services.AddScoped<IPlatformTenantHealthYardLookup, PlatformTenantHealthYardLookup>();
         return services;
     }
+
+    public static IServiceCollection AddYardOperationsDailyWashReport(this IServiceCollection services)
+    {
+        services.AddScoped<IDailyWashReportRepository, DailyWashReportRepository>();
+        services.AddScoped<DailyWashReportApplicationService>();
+        return services;
+    }
 }

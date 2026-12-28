@@ -135,6 +135,68 @@ public sealed class ReportsApiClient(HttpClient httpClient)
         return await ReadExportedFileAsync(response, fallbackFileName, fallbackContentType, ct);
     }
 
+    public async Task<DailyWashReportDto> GetDailyWashReportAsync(
+        DateOnly? startDate = null,
+        DateOnly? endDate = null,
+        ReportPeriodPreset? preset = null,
+        string? status = null,
+        CancellationToken ct = default)
+    {
+        var queryParams = BuildPeriodQueryParams(startDate, endDate, preset);
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            queryParams.Add($"status={Uri.EscapeDataString(status.Trim())}");
+        }
+
+        var url = queryParams.Count == 0
+            ? "reports/washes/daily"
+            : $"reports/washes/daily?{string.Join("&", queryParams)}";
+
+        using var response = await httpClient.GetAsync(url, ct);
+        return await ReadResponseAsync<DailyWashReportDto>(response, ct);
+    }
+
+    public async Task<DailyWashDayOrdersDto> GetDailyWashDayOrdersAsync(
+        DateOnly date,
+        string? status = null,
+        CancellationToken ct = default)
+    {
+        var url = string.IsNullOrWhiteSpace(status)
+            ? $"reports/washes/daily/{date:yyyy-MM-dd}/orders"
+            : $"reports/washes/daily/{date:yyyy-MM-dd}/orders?status={Uri.EscapeDataString(status.Trim())}";
+
+        using var response = await httpClient.GetAsync(url, ct);
+        return await ReadResponseAsync<DailyWashDayOrdersDto>(response, ct);
+    }
+
+    public async Task<ExportedReportFile> ExportDailyWashReportAsync(
+        string format,
+        DateOnly? startDate = null,
+        DateOnly? endDate = null,
+        ReportPeriodPreset? preset = null,
+        string? status = null,
+        CancellationToken ct = default)
+    {
+        var normalizedFormat = string.Equals(format, "pdf", StringComparison.OrdinalIgnoreCase) ? "pdf" : "csv";
+        var queryParams = new List<string> { $"format={normalizedFormat}" };
+        queryParams.AddRange(BuildPeriodQueryParams(startDate, endDate, preset));
+
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            queryParams.Add($"status={Uri.EscapeDataString(status.Trim())}");
+        }
+
+        var url = $"reports/washes/export?{string.Join("&", queryParams)}";
+        using var response = await httpClient.GetAsync(url, ct);
+
+        var fallbackStart = (startDate ?? BrazilTime.Today).ToString("yyyy-MM-dd");
+        var fallbackEnd = (endDate ?? BrazilTime.Today).ToString("yyyy-MM-dd");
+        var fallbackFileName = $"lavaway-lavagens-{fallbackStart}-a-{fallbackEnd}.{normalizedFormat}";
+        var fallbackContentType = normalizedFormat == "pdf" ? "application/pdf" : "text/csv;charset=utf-8";
+
+        return await ReadExportedFileAsync(response, fallbackFileName, fallbackContentType, ct);
+    }
+
     internal static async Task<ExportedReportFile> ReadExportedFileAsync(
         HttpResponseMessage response,
         string fallbackFileName,

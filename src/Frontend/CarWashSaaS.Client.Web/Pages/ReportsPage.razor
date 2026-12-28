@@ -34,8 +34,21 @@
         }
         else
         {
-            <button type="button" class="hub-tab active" role="tab" aria-selected="true">
+            <button type="button"
+                    class="hub-tab @(_activeHubTab == HubTabFinancial ? "active" : "")"
+                    role="tab"
+                    aria-selected="@(_activeHubTab == HubTabFinancial ? "true" : "false")"
+                    data-hub-tab="financial"
+                    @onclick="() => SwitchHubTabAsync(HubTabFinancial)">
                 Financeiro &amp; Fluxo de Caixa
+            </button>
+            <button type="button"
+                    class="hub-tab @(_activeHubTab == HubTabDailyWashes ? "active" : "")"
+                    role="tab"
+                    aria-selected="@(_activeHubTab == HubTabDailyWashes ? "true" : "false")"
+                    data-hub-tab="daily-washes"
+                    @onclick="() => SwitchHubTabAsync(HubTabDailyWashes)">
+                Lavagens por Dia
             </button>
         }
     </div>
@@ -142,6 +155,186 @@
                         </div>
                     </div>
                 }
+            }
+        </section>
+    }
+    else if (_activeHubTab == HubTabDailyWashes)
+    {
+        <section class="washes-report-section" aria-label="Relatório quantitativo de lavagens por dia">
+            <div class="washes-filter-toolbar">
+                <div class="washes-status-filter" role="group" aria-label="Filtrar lavagens por status">
+                    <button type="button"
+                            class="status-pill-btn @(_washStatusFilter == DailyWashStatusFilter.All ? "active" : "")"
+                            @onclick="() => ChangeWashStatusFilterAsync(DailyWashStatusFilter.All)">
+                        Todas
+                    </button>
+                    <button type="button"
+                            class="status-pill-btn @(_washStatusFilter == DailyWashStatusFilter.Completed ? "active" : "")"
+                            @onclick="() => ChangeWashStatusFilterAsync(DailyWashStatusFilter.Completed)">
+                        Concluídas
+                    </button>
+                    <button type="button"
+                            class="status-pill-btn @(_washStatusFilter == DailyWashStatusFilter.InProgress ? "active" : "")"
+                            @onclick="() => ChangeWashStatusFilterAsync(DailyWashStatusFilter.InProgress)">
+                        Em Andamento
+                    </button>
+                </div>
+
+                @if (_dailyWashReport is not null)
+                {
+                    <div class="closing-summary-chips">
+                        <span class="summary-pill">
+                            Média/dia ativo: <strong>@ReportFormatting.FormatValue(_dailyWashReport.AverageWashesPerActiveDay, ReportKpiFormat.Number)</strong>
+                        </span>
+                        <span class="summary-pill">
+                            Dias com movimento: <strong>@_dailyWashReport.ActiveDaysCount</strong> de @_dailyWashReport.TotalDays
+                        </span>
+                        <span class="summary-pill">
+                            Concluídas: <strong>@_dailyWashReport.CompletedCount</strong>
+                        </span>
+                        <span class="summary-pill">
+                            Retiradas: <strong>@_dailyWashReport.PickedUpCount</strong>
+                        </span>
+                        <span class="summary-pill">
+                            Em andamento: <strong>@_dailyWashReport.InProgressCount</strong>
+                        </span>
+                    </div>
+                }
+            </div>
+
+            @if (_dailyWashReport is null)
+            {
+                <div class="empty-state">
+                    <h3>Nenhum dado disponível</h3>
+                    <p>Selecione um período acima para visualizar o quantitativo de lavagens por dia.</p>
+                </div>
+            }
+            else
+            {
+                <div class="kpi-grid kpi-grid-1-featured">
+                    <ReportKpiCard Title="Total de Lavagens no Período"
+                                   NumericValue="@_dailyWashReport.TotalWashes.CurrentValue"
+                                   ValueFormat="ReportKpiFormat.Integer"
+                                   DeltaPercentage="@_dailyWashReport.TotalWashes.DeltaPercentage"
+                                   Subtitle="@($"{ReportFormatting.FormatValue(_dailyWashReport.AverageWashesPerActiveDay, ReportKpiFormat.Number)} lavagens/dia ativo · {_dailyWashReport.ActiveDaysCount} de {_dailyWashReport.TotalDays} dias com movimento")"
+                                   Highlight="true"
+                                   Tooltip="Quantidade total de Ordens de Serviço criadas no período (horário oficial de Brasília), comparada ao período anterior equivalente." />
+                </div>
+
+                <ReportTimeSeriesChart Title="Lavagens por Dia"
+                                       Subtitle="Volume diário de Ordens de Serviço no período selecionado (incluindo dias sem movimento)"
+                                       Points="@DailyWashChartPoints"
+                                       Mode="ReportTimeSeriesMode.Bar"
+                                       PrimarySeriesLabel="Lavagens"
+                                       ValueFormat="ReportKpiFormat.Integer" />
+
+                <div class="section-panel">
+                    <div class="section-panel-header">
+                        <h3>Consolidado Dia a Dia</h3>
+                        <span class="section-count">@_dailyWashReport.TotalDays @(_dailyWashReport.TotalDays == 1 ? "dia" : "dias") · mais recente primeiro</span>
+                    </div>
+
+                    <div class="table-container">
+                        <table class="data-table washes-daily-table">
+                            <thead>
+                                <tr>
+                                    <th class="col-expand"></th>
+                                    <th>Data</th>
+                                    <th class="text-right">Total</th>
+                                    <th class="text-right">Concluídas</th>
+                                    <th class="text-right">Retiradas</th>
+                                    <th class="text-right">Em Andamento</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                @foreach (var day in OrderedDailyWashRows)
+                                {
+                                    var isExpanded = _expandedWashDays.Contains(day.Date);
+                                    var canExpand = day.TotalCount > 0;
+                                    <tr class="@(day.TotalCount == 0 ? "row-zero-washes" : "row-has-washes") @(isExpanded ? "row-expanded" : "")"
+                                        @onclick="() => ToggleWashDayExpandAsync(day)">
+                                        <td class="col-expand">
+                                            @if (canExpand)
+                                            {
+                                                <button type="button"
+                                                        class="expand-day-btn"
+                                                        aria-expanded="@(isExpanded ? "true" : "false")"
+                                                        aria-label="@(isExpanded ? $"Recolher ordens de {ReportFormatting.FormatDate(day.Date)}" : $"Expandir ordens de {ReportFormatting.FormatDate(day.Date)}")"
+                                                        @onclick:stopPropagation="true"
+                                                        @onclick="() => ToggleWashDayExpandAsync(day)">
+                                                    @(isExpanded ? "▾" : "▸")
+                                                </button>
+                                            }
+                                        </td>
+                                        <td class="mono font-bold">
+                                            @ReportFormatting.FormatDate(day.Date)
+                                            <span class="weekday-label">· @FormatShortDayOfWeek(day.Date)</span>
+                                        </td>
+                                        <td class="text-right mono font-bold">@day.TotalCount.ToString("N0", ReportFormatting.PtBr)</td>
+                                        <td class="text-right mono">@day.CompletedCount.ToString("N0", ReportFormatting.PtBr)</td>
+                                        <td class="text-right mono">@day.PickedUpCount.ToString("N0", ReportFormatting.PtBr)</td>
+                                        <td class="text-right mono">@day.InProgressCount.ToString("N0", ReportFormatting.PtBr)</td>
+                                    </tr>
+
+                                    @if (isExpanded)
+                                    {
+                                        <tr class="day-orders-detail-row">
+                                            <td colspan="6">
+                                                @if (_loadingWashDays.Contains(day.Date))
+                                                {
+                                                    <div class="day-orders-loading">
+                                                        <div class="spinner spinner-sm" aria-hidden="true"></div>
+                                                        <span>Carregando Ordens de Serviço de @ReportFormatting.FormatDate(day.Date)...</span>
+                                                    </div>
+                                                }
+                                                else if (_washDayOrdersCache.TryGetValue(day.Date, out var dayOrders) && dayOrders.Orders.Count > 0)
+                                                {
+                                                    <div class="day-orders-subtable-wrap">
+                                                        <table class="data-table day-orders-subtable">
+                                                            <thead>
+                                                                <tr>
+                                                                    <th>Horário (BRT)</th>
+                                                                    <th>Placa</th>
+                                                                    <th>Cliente</th>
+                                                                    <th>Serviços</th>
+                                                                    <th>Operador</th>
+                                                                    <th>Status</th>
+                                                                </tr>
+                                                            </thead>
+                                                            <tbody>
+                                                                @foreach (var order in dayOrders.Orders)
+                                                                {
+                                                                    <tr>
+                                                                        <td class="mono">@order.CreatedAtBrazil.ToString("HH:mm", ReportFormatting.PtBr)</td>
+                                                                        <td class="mono font-bold">@order.LicensePlate</td>
+                                                                        <td>@order.CustomerName</td>
+                                                                        <td>@order.ServicesSummary</td>
+                                                                        <td>@(string.IsNullOrWhiteSpace(order.OperatorName) ? "—" : order.OperatorName)</td>
+                                                                        <td>
+                                                                            <span class="wash-status-badge @GetWorkOrderStatusCss(order.Status, order.PickedUpAtUtc.HasValue)">
+                                                                                @(order.PickedUpAtUtc.HasValue ? "Retirado" : WorkOrderStatusConstants.ToDisplayName(order.Status))
+                                                                            </span>
+                                                                        </td>
+                                                                    </tr>
+                                                                }
+                                                            </tbody>
+                                                        </table>
+                                                    </div>
+                                                }
+                                                else
+                                                {
+                                                    <div class="day-orders-empty">
+                                                        Nenhuma Ordem de Serviço encontrada para esta data com o filtro atual.
+                                                    </div>
+                                                }
+                                            </td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
             }
         </section>
     }
@@ -468,11 +661,14 @@
 
 @code {
     private const int DefaultPageSize = 20;
+    private const string HubTabFinancial = "financial";
+    private const string HubTabDailyWashes = "daily-washes";
 
     private DateOnly _startDate;
     private DateOnly _endDate;
     private ReportFilterPreset _selectedPreset = ReportFilterPreset.CurrentMonth;
 
+    private string _activeHubTab = HubTabFinancial;
     private bool _isAdministrator;
     private bool _isOperatorOnly;
     private bool _isLoading = true;
@@ -494,11 +690,34 @@
     private PagedFinancialTransactionsDto? _transactions;
     private CommissionReportDto? _operatorCommissionReport;
 
+    private string _washStatusFilter = DailyWashStatusFilter.All;
+    private DailyWashReportDto? _dailyWashReport;
+    private readonly HashSet<DateOnly> _expandedWashDays = [];
+    private readonly HashSet<DateOnly> _loadingWashDays = [];
+    private readonly Dictionary<DateOnly, DailyWashDayOrdersDto> _washDayOrdersCache = [];
+
     private bool _showManagerialDetails => _isAdministrator && (_summary?.IsManagerialView ?? false);
 
     private string PageSubtitle => _isOperatorOnly
         ? "Acompanhe sua produção de serviços e comissões no horário oficial de Brasília."
-        : "Visão consolidada do fluxo de caixa, fechamentos diários e resultado operacional.";
+        : _activeHubTab == HubTabDailyWashes
+            ? "Acompanhe a quantidade de lavagens realizadas dia a dia no horário oficial de Brasília."
+            : "Visão consolidada do fluxo de caixa, fechamentos diários e resultado operacional.";
+
+    private IReadOnlyList<DailyWashRowDto> OrderedDailyWashRows =>
+        _dailyWashReport?.DailySeries
+            .OrderByDescending(row => row.Date)
+            .ToList()
+        ?? [];
+
+    private IReadOnlyList<ReportTimeSeriesPoint> DailyWashChartPoints =>
+        _dailyWashReport?.DailySeries
+            .Select(row => new ReportTimeSeriesPoint(
+                Label: row.Date.ToString("dd/MM", ReportFormatting.PtBr),
+                PrimaryValue: row.TotalCount,
+                Tooltip: $"{ReportFormatting.FormatDate(row.Date)} ({FormatShortDayOfWeek(row.Date)}): {row.TotalCount} lavagens · {row.CompletedCount} concluídas · {row.PickedUpCount} retiradas · {row.InProgressCount} em andamento"))
+            .ToList()
+        ?? [];
 
     private IReadOnlyList<ReportTimeSeriesPoint> DailyChartPoints =>
         _summary?.DailySeries
@@ -535,14 +754,81 @@
         await ReloadCurrentReportAsync();
     }
 
+    private async Task SwitchHubTabAsync(string tab)
+    {
+        if (_activeHubTab == tab)
+        {
+            return;
+        }
+
+        _activeHubTab = tab;
+        await ReloadCurrentReportAsync();
+    }
+
     private async Task HandlePeriodChangedAsync(ReportPeriodSelection selection)
     {
         _startDate = selection.StartDate;
         _endDate = selection.EndDate;
         _selectedPreset = selection.Preset;
         _txPage = 1;
+        ResetWashDayDrillDown();
 
         await ReloadCurrentReportAsync();
+    }
+
+    private async Task ChangeWashStatusFilterAsync(string statusFilter)
+    {
+        if (_washStatusFilter == statusFilter)
+        {
+            return;
+        }
+
+        _washStatusFilter = statusFilter;
+        ResetWashDayDrillDown();
+        await ReloadCurrentReportAsync();
+    }
+
+    private void ResetWashDayDrillDown()
+    {
+        _expandedWashDays.Clear();
+        _loadingWashDays.Clear();
+        _washDayOrdersCache.Clear();
+    }
+
+    private async Task ToggleWashDayExpandAsync(DailyWashRowDto day)
+    {
+        if (day.TotalCount <= 0)
+        {
+            return;
+        }
+
+        if (_expandedWashDays.Remove(day.Date))
+        {
+            return;
+        }
+
+        _expandedWashDays.Add(day.Date);
+
+        if (_washDayOrdersCache.ContainsKey(day.Date))
+        {
+            return;
+        }
+
+        _loadingWashDays.Add(day.Date);
+        try
+        {
+            var orders = await ReportsClient.GetDailyWashDayOrdersAsync(day.Date, _washStatusFilter);
+            _washDayOrdersCache[day.Date] = orders;
+        }
+        catch (Exception ex)
+        {
+            _expandedWashDays.Remove(day.Date);
+            Toast.ShowError($"Erro ao carregar OS de {ReportFormatting.FormatDate(day.Date)}: {ex.Message}");
+        }
+        finally
+        {
+            _loadingWashDays.Remove(day.Date);
+        }
     }
 
     private async Task ReloadCurrentReportAsync()
@@ -555,6 +841,15 @@
             if (_isOperatorOnly)
             {
                 _operatorCommissionReport = await CashierClient.GetCommissionReportAsync(_startDate, _endDate);
+            }
+            else if (_activeHubTab == HubTabDailyWashes)
+            {
+                var preset = MapPreset(_selectedPreset);
+                _dailyWashReport = await ReportsClient.GetDailyWashReportAsync(
+                    _startDate,
+                    _endDate,
+                    preset,
+                    _washStatusFilter);
             }
             else
             {
@@ -642,11 +937,11 @@
         }
     }
 
-    private Task HandleExportCsvAsync() => ExportFinancialReportAsync("csv");
+    private Task HandleExportCsvAsync() => ExportActiveReportAsync("csv");
 
-    private Task HandleExportPdfAsync() => ExportFinancialReportAsync("pdf");
+    private Task HandleExportPdfAsync() => ExportActiveReportAsync("pdf");
 
-    private async Task ExportFinancialReportAsync(string format)
+    private async Task ExportActiveReportAsync(string format)
     {
         var isPdf = string.Equals(format, "pdf", StringComparison.OrdinalIgnoreCase);
         if (isPdf)
@@ -660,15 +955,22 @@
 
         try
         {
-            var file = await ReportsClient.ExportFinancialReportAsync(
-                format: format,
-                startDate: _startDate,
-                endDate: _endDate,
-                preset: MapPreset(_selectedPreset),
-                onlyDivergent: _onlyDivergentClosings,
-                type: _txTypeFilter,
-                paymentMethod: _txPaymentMethodFilter,
-                search: _txSearchFilter);
+            var file = _activeHubTab == HubTabDailyWashes
+                ? await ReportsClient.ExportDailyWashReportAsync(
+                    format: format,
+                    startDate: _startDate,
+                    endDate: _endDate,
+                    preset: MapPreset(_selectedPreset),
+                    status: _washStatusFilter)
+                : await ReportsClient.ExportFinancialReportAsync(
+                    format: format,
+                    startDate: _startDate,
+                    endDate: _endDate,
+                    preset: MapPreset(_selectedPreset),
+                    onlyDivergent: _onlyDivergentClosings,
+                    type: _txTypeFilter,
+                    paymentMethod: _txPaymentMethodFilter,
+                    search: _txSearchFilter);
 
             await ReportFormatting.TriggerBase64DownloadAsync(
                 JSRuntime,
@@ -687,6 +989,24 @@
             _isExportingCsv = false;
             _isExportingPdf = false;
         }
+    }
+
+    private static string FormatShortDayOfWeek(DateOnly date)
+    {
+        var shortName = ReportFormatting.PtBr.DateTimeFormat.GetAbbreviatedDayName(date.DayOfWeek).TrimEnd('.');
+        return string.IsNullOrEmpty(shortName) ? "-" : char.ToUpper(shortName[0], ReportFormatting.PtBr) + shortName[1..];
+    }
+
+    private static string GetWorkOrderStatusCss(string status, bool isPickedUp)
+    {
+        if (isPickedUp)
+        {
+            return "wash-status-pickedup";
+        }
+
+        return string.Equals(status, WorkOrderStatusConstants.ReadyForPickup, StringComparison.OrdinalIgnoreCase)
+            ? "wash-status-completed"
+            : "wash-status-progress";
     }
 
     private static ReportPeriodPreset MapPreset(ReportFilterPreset preset) => preset switch

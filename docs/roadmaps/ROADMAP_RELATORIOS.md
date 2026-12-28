@@ -136,6 +136,19 @@ flowchart LR
   - Aba/Seção **Extrato Detalhado**: tabela paginada com filtros por tipo, forma de pagamento e busca por descrição/operador.
 - [ ] Para `Operator`: exibir diretamente o bloco de **Minhas Comissões / Produção** (reaproveitando `/yard/commissions/report` filtrado para o próprio operador).
 
+### R2.4 Relatório Quantitativo de Lavagens por Dia (Lojista)
+- [x] Contratos em `CarWashSaaS.Shared.Contracts/DailyWashReportContracts.cs` (`DailyWashReportDto`, `DailyWashRowDto`, `DailyWashDayOrdersDto`, `DailyWashOrderItemDto`, `DailyWashStatusFilter`).
+- [x] Serviço `DailyWashReportApplicationService` e repositório `DailyWashReportRepository` no módulo `YardOperations` (reaproveitando índice composto `WorkOrders (TenantId, CreatedAtUtc)`):
+  - Contabiliza cada Ordem de Serviço (`WorkOrder`) como 1 lavagem com base em `CreatedAtUtc` em `BrazilTime`.
+  - Preenche todos os dias do período (incluindo dias com `0` lavagens), calcula variação percentual vs período anterior equivalente, dias com movimento e média por dia ativo.
+  - Quebra por status: **Concluídas** (`ReadyForPickup`), **Retiradas** (`PickedUpAtUtc != null`) e **Em Andamento**, com filtro opcional (`all`, `completed`, `in_progress`).
+  - Drill-down sob demanda por data listando as OS do dia (horário Brasília, placa, cliente, serviços, operador e status).
+- [x] Endpoints em `ReportsEndpoints.cs`:
+  - `GET /reports/washes/daily?startDate=&endDate=&preset=&status=` (`Administrator` e `Receptionist`, período completo em todos os planos)
+  - `GET /reports/washes/daily/{date}/orders?status=` (drill-down por data)
+  - `GET /reports/washes/export?format=csv|pdf&startDate=&endDate=&preset=&status=` (somente `Administrator`, resumo + consolidado dia a dia)
+- [x] Nova aba **Lavagens por Dia** em `ReportsPage.razor` com filtro de status, KPI total + variação %, gráfico de barras diário, tabela consolidada (mais recente primeiro) expansível por dia e exportação CSV/PDF.
+
 ---
 
 ## Fase R3 (MVP Plataforma SaaS): Saúde, Engajamento & Risco de Churn por Tenant
