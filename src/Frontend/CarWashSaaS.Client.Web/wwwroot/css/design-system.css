@@ -25,7 +25,8 @@
     .platform-billing-page,
     .platform-whatsapp-page,
     .platform-metrics-page,
-    .reports-page
+    .reports-page,
+    .platform-reports-page
 ) {
     width: 100%;
     max-width: 1400px;

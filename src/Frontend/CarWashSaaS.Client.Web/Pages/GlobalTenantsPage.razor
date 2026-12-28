@@ -275,8 +275,16 @@
     private bool isPlanModalOpen;
     private GlobalTenantSummaryDto? selectedTenantForPlan;
 
+    [SupplyParameterFromQuery(Name = "search")]
+    public string? QuerySearch { get; set; }
+
     protected override async Task OnInitializedAsync()
     {
+        if (!string.IsNullOrWhiteSpace(QuerySearch))
+        {
+            searchTerm = QuerySearch.Trim();
+        }
+
         await LoadTenantsAsync();
     }
 

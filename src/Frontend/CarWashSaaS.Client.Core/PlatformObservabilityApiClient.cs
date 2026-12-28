@@ -118,6 +118,79 @@ public sealed class PlatformObservabilityApiClient(HttpClient httpClient)
         return await ReadResponseAsync<List<PlatformWhatsAppFailureDto>>(response, ct);
     }
 
+    public async Task<PlatformTenantHealthReportDto> GetTenantHealthReportAsync(
+        DateOnly? startDate = null,
+        DateOnly? endDate = null,
+        ReportPeriodPreset? preset = null,
+        TenantHealthRiskLevel? riskLevel = null,
+        string? planTier = null,
+        string? status = null,
+        string? search = null,
+        string? sortBy = null,
+        string? sortDir = null,
+        bool includeCanceled = false,
+        CancellationToken ct = default)
+    {
+        var queryParams = new List<string>();
+
+        if (startDate.HasValue)
+        {
+            queryParams.Add($"startDate={startDate.Value:yyyy-MM-dd}");
+        }
+
+        if (endDate.HasValue)
+        {
+            queryParams.Add($"endDate={endDate.Value:yyyy-MM-dd}");
+        }
+
+        if (preset.HasValue)
+        {
+            queryParams.Add($"preset={preset.Value}");
+        }
+
+        if (riskLevel.HasValue)
+        {
+            queryParams.Add($"riskLevel={riskLevel.Value}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(planTier))
+        {
+            queryParams.Add($"planTier={Uri.EscapeDataString(planTier.Trim())}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(status))
+        {
+            queryParams.Add($"status={Uri.EscapeDataString(status.Trim())}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(search))
+        {
+            queryParams.Add($"search={Uri.EscapeDataString(search.Trim())}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(sortBy))
+        {
+            queryParams.Add($"sortBy={Uri.EscapeDataString(sortBy.Trim())}");
+        }
+
+        if (!string.IsNullOrWhiteSpace(sortDir))
+        {
+            queryParams.Add($"sortDir={Uri.EscapeDataString(sortDir.Trim())}");
+        }
+
+        if (includeCanceled)
+        {
+            queryParams.Add("includeCanceled=true");
+        }
+
+        var url = queryParams.Count == 0
+            ? "platform/reports/tenant-health"
+            : $"platform/reports/tenant-health?{string.Join("&", queryParams)}";
+
+        using var response = await httpClient.GetAsync(url, ct);
+        return await ReadResponseAsync<PlatformTenantHealthReportDto>(response, ct);
+    }
+
     private static async Task<T> ReadResponseAsync<T>(HttpResponseMessage response, CancellationToken ct)
     {
         await EnsureSuccessAsync(response, ct);
