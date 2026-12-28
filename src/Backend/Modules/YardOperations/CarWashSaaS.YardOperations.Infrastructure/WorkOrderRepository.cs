@@ -51,36 +51,64 @@ public sealed class WorkOrderRepository(YardOperationsDbContext dbContext) : IWo
 
     public async Task<WorkOrder?> GetLatestCompletedOrderByPhoneAsync(Guid tenantId, string customerPhone, CancellationToken ct = default)
     {
-        var normalized = Customer.NormalizePhone(customerPhone);
-        var customer = await dbContext.Customers
-            .FirstOrDefaultAsync(c => c.TenantId == tenantId && (c.NormalizedPhone == normalized || c.Phone == customerPhone), ct);
-
-        if (customer is null) return null;
+        var matchingCustomerIds = await GetMatchingCustomerIdsByPhoneAsync(tenantId, customerPhone, ct);
+        if (matchingCustomerIds.Count == 0) return null;
 
         return await dbContext.WorkOrders
             .Include(order => order.Items)
             .Include(order => order.StatusHistory)
             .Include(order => order.PostServicePhotos)
-            .Where(order => order.TenantId == tenantId && order.CustomerId == customer.Id && order.PickedUpAtUtc.HasValue)
+            .Where(order => order.TenantId == tenantId &&
+                            matchingCustomerIds.Contains(order.CustomerId) &&
+                            order.PickedUpAtUtc.HasValue)
             .OrderByDescending(order => order.PickedUpAtUtc)
+            .FirstOrDefaultAsync(ct);
+    }
+
+    public async Task<WorkOrder?> GetLatestPendingSurveyOrderByPhoneAsync(Guid tenantId, string customerPhone, CancellationToken ct = default)
+    {
+        var matchingCustomerIds = await GetMatchingCustomerIdsByPhoneAsync(tenantId, customerPhone, ct);
+        if (matchingCustomerIds.Count == 0) return null;
+
+        return await dbContext.WorkOrders
+            .Include(order => order.Items)
+            .Include(order => order.StatusHistory)
+            .Include(order => order.PostServicePhotos)
+            .Where(order => order.TenantId == tenantId &&
+                            matchingCustomerIds.Contains(order.CustomerId) &&
+                            order.SurveySentAtUtc.HasValue &&
+                            !order.SurveyRating.HasValue &&
+                            order.SurveyFeedback != "[Ignorado: Cliente com Opt-out ativo]")
+            .OrderByDescending(order => order.SurveySentAtUtc)
             .FirstOrDefaultAsync(ct);
     }
 
     public async Task<WorkOrder?> GetActiveOrderByPhoneAsync(Guid tenantId, string customerPhone, CancellationToken ct = default)
     {
-        var normalized = Customer.NormalizePhone(customerPhone);
-        var customer = await dbContext.Customers
-            .FirstOrDefaultAsync(c => c.TenantId == tenantId && (c.NormalizedPhone == normalized || c.Phone == customerPhone), ct);
-
-        if (customer is null) return null;
+        var matchingCustomerIds = await GetMatchingCustomerIdsByPhoneAsync(tenantId, customerPhone, ct);
+        if (matchingCustomerIds.Count == 0) return null;
 
         return await dbContext.WorkOrders
             .Include(order => order.Items)
             .Include(order => order.StatusHistory)
             .Include(order => order.PostServicePhotos)
-            .Where(order => order.TenantId == tenantId && order.CustomerId == customer.Id && !order.PickedUpAtUtc.HasValue)
+            .Where(order => order.TenantId == tenantId &&
+                            matchingCustomerIds.Contains(order.CustomerId) &&
+                            !order.PickedUpAtUtc.HasValue)
             .OrderByDescending(order => order.CreatedAtUtc)
             .FirstOrDefaultAsync(ct);
+    }
+
+    private async Task<List<Guid>> GetMatchingCustomerIdsByPhoneAsync(Guid tenantId, string customerPhone, CancellationToken ct)
+    {
+        var phoneCandidates = Customer.GetCandidateNormalizedPhones(customerPhone);
+        if (phoneCandidates.Count == 0) return [];
+
+        return await dbContext.Customers
+            .Where(c => c.TenantId == tenantId &&
+                        (phoneCandidates.Contains(c.NormalizedPhone) || phoneCandidates.Contains(c.Phone)))
+            .Select(c => c.Id)
+            .ToListAsync(ct);
     }
 
     public async Task<IReadOnlyCollection<WorkOrder>> ListSurveysAsync(Guid tenantId, int limit = 50, CancellationToken ct = default) =>

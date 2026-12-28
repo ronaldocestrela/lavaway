@@ -30,10 +30,10 @@ public sealed class CustomerDataExportServiceTests
         workOrder.ChangeStatus(WorkOrderStatus.Finishing);
         workOrder.ChangeStatus(WorkOrderStatus.QualityControl);
         workOrder.ChangeStatus(WorkOrderStatus.ReadyForPickup);
+        workOrder.MarkPaymentConfirmed(70.00m, "Pix", DateTimeOffset.UtcNow, "PIX-123");
         workOrder.RegisterPickup(DateTimeOffset.UtcNow, "Entregue");
         workOrder.RecordSatisfactionSurveySent(DateTimeOffset.UtcNow.AddMinutes(-30));
         workOrder.RecordSatisfactionRating(5, "Serviço impecável!", DateTimeOffset.UtcNow);
-        workOrder.MarkPaymentConfirmed(70.00m, "Pix", DateTimeOffset.UtcNow, "PIX-123");
 
         var repo = new FakeExportRepository();
         repo.Customers.Add(customer);

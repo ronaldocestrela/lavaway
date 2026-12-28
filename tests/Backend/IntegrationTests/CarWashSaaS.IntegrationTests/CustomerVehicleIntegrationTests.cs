@@ -221,10 +221,10 @@ public sealed class CustomerVehicleIntegrationTests(SqlServerFixture fixture)
             workOrder.ChangeStatus(WorkOrderStatus.Finishing);
             workOrder.ChangeStatus(WorkOrderStatus.QualityControl);
             workOrder.ChangeStatus(WorkOrderStatus.ReadyForPickup);
+            workOrder.MarkPaymentConfirmed(150.00m, "Cartao", DateTimeOffset.UtcNow, "CARD-999");
             workOrder.RegisterPickup(DateTimeOffset.UtcNow, "Entregue ao cliente");
             workOrder.RecordSatisfactionSurveySent(DateTimeOffset.UtcNow.AddMinutes(-10));
             workOrder.RecordSatisfactionRating(5, "Servico espetacular", DateTimeOffset.UtcNow);
-            workOrder.MarkPaymentConfirmed(150.00m, "Cartao", DateTimeOffset.UtcNow, "CARD-999");
             await context.WorkOrders.AddAsync(workOrder);
             workOrderId = workOrder.Id;
 

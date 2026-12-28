@@ -134,7 +134,20 @@ public static class WhatsAppEndpoints
 
                         if (TryGetJsonString(key, "remoteJid", out var remoteJid) && !remoteJid.EndsWith("@g.us", StringComparison.OrdinalIgnoreCase))
                         {
-                            var senderPhone = remoteJid.Split('@')[0].Split(':')[0];
+                            var resolvedJid = remoteJid;
+                            if (remoteJid.EndsWith("@lid", StringComparison.OrdinalIgnoreCase))
+                            {
+                                if (TryGetJsonString(key, "remoteJidAlt", out var remoteJidAlt) && !string.IsNullOrWhiteSpace(remoteJidAlt))
+                                {
+                                    resolvedJid = remoteJidAlt;
+                                }
+                                else if (TryGetJsonString(key, "senderPn", out var senderPn) && !string.IsNullOrWhiteSpace(senderPn))
+                                {
+                                    resolvedJid = senderPn;
+                                }
+                            }
+
+                            var senderPhone = resolvedJid.Split('@')[0].Split(':')[0];
                             var pushName = TryGetJsonString(data, "pushName", out var name) ? name : null;
                             var messageId = TryGetJsonString(key, "id", out var id) ? id : Guid.NewGuid().ToString("N");
                             var messageText = string.Empty;

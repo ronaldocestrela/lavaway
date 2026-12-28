@@ -33,6 +33,17 @@
                     </div>
                 </div>
 
+                @if (CompletePickupAfterPayment)
+                {
+                    <div class="pickup-payment-notice">
+                        <span class="notice-icon">🚗</span>
+                        <div class="notice-info">
+                            <strong>Pagamento obrigatório para retirada</strong>
+                            <span>Confirme o pagamento abaixo para liberar e registrar automaticamente a retirada do veículo.</span>
+                        </div>
+                    </div>
+                }
+
                 @if (_subscriptionSummary is not null && _subscriptionSummary.CanConsume)
                 {
                     <div class="subscription-available-box">
@@ -159,11 +170,11 @@
                     @if (_isSubmitting)
                     {
                         <span class="spinner-small"></span>
-                        <span>Processando baixa...</span>
+                        <span>@(CompletePickupAfterPayment ? "Processando pagamento e retirada..." : "Processando baixa...")</span>
                     }
                     else
                     {
-                        <span>Confirmar Pagamento e Baixar OS</span>
+                        <span>@(CompletePickupAfterPayment ? "Confirmar Pagamento e Retirar" : "Confirmar Pagamento e Baixar OS")</span>
                     }
                 </button>
             </div>
@@ -177,6 +188,7 @@
     [Parameter] public string Plate { get; set; } = string.Empty;
     [Parameter] public string CustomerName { get; set; } = string.Empty;
     [Parameter] public decimal TotalAmount { get; set; }
+    [Parameter] public bool CompletePickupAfterPayment { get; set; }
     [Parameter] public EventCallback OnClose { get; set; }
     [Parameter] public EventCallback<CashTransactionDto> OnPaymentRegistered { get; set; }
     [Inject] public SubscriptionApiClient? SubscriptionApi { get; set; }

@@ -284,8 +284,9 @@
                                        Plate="@_targetPaymentCard.Plate"
                                        CustomerName="@_targetPaymentCard.CustomerName"
                                        TotalAmount="@_targetPaymentCard.TotalAmount"
+                                       CompletePickupAfterPayment="@_completePickupAfterPayment"
                                        OnPaymentRegistered="HandlePaymentRegistered"
-                                       OnClose="() => _isPaymentModalOpen = false" />
+                                       OnClose="ClosePaymentModal" />
     }
 </div>
 }
@@ -307,7 +308,18 @@
 
     private void HandleCardComparisonGallery(WorkOrderKanbanCardDto card) => OnComparisonGalleryRequested.InvokeAsync(card);
     private void HandleCardNotifyReady(WorkOrderKanbanCardDto card) => OnNotifyReadyClicked.InvokeAsync(card);
-    private void HandleCardPickup(WorkOrderKanbanCardDto card) => OnPickupClicked.InvokeAsync(card);
+    private async Task HandleCardPickup(WorkOrderKanbanCardDto card)
+    {
+        if (!card.IsPaid)
+        {
+            _targetPaymentCard = card;
+            _completePickupAfterPayment = true;
+            _isPaymentModalOpen = true;
+            return;
+        }
+
+        await OnPickupClicked.InvokeAsync(card);
+    }
 
     private string _searchQuery = string.Empty;
     private Guid? _selectedOperatorFilter;
@@ -360,17 +372,33 @@
     // Payment modal state
     private bool _isPaymentModalOpen;
     private WorkOrderKanbanCardDto? _targetPaymentCard;
+    private bool _completePickupAfterPayment;
 
     private void HandleCardRegisterPayment(WorkOrderKanbanCardDto card)
     {
         _targetPaymentCard = card;
+        _completePickupAfterPayment = false;
         _isPaymentModalOpen = true;
+    }
+
+    private void ClosePaymentModal()
+    {
+        _isPaymentModalOpen = false;
+        _targetPaymentCard = null;
+        _completePickupAfterPayment = false;
     }
 
     private async Task HandlePaymentRegistered(CashTransactionDto tx)
     {
-        _isPaymentModalOpen = false;
-        _targetPaymentCard = null;
+        var cardToPickup = _completePickupAfterPayment ? _targetPaymentCard : null;
+        ClosePaymentModal();
+
+        if (cardToPickup is not null && OnPickupClicked.HasDelegate)
+        {
+            await OnPickupClicked.InvokeAsync(cardToPickup);
+            return;
+        }
+
         if (OnRefreshRequested.HasDelegate)
         {
             await OnRefreshRequested.InvokeAsync();

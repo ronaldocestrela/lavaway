@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using CarWashSaaS.Shared.Contracts;
 using CarWashSaaS.WhatsApp.Domain;
 
@@ -112,23 +113,19 @@ public sealed class ChatbotConversationEngine(
         }
 
         // 3. Interceptação de Pesquisa de Satisfação (1 a 5 estrelas)
-        if (session.CurrentStep is ChatbotStep.Greeting or ChatbotStep.Menu && afterSalesLookup is not null && TryExtractRating(text, out var rating))
+        if (session.CurrentStep is ChatbotStep.Greeting or ChatbotStep.Menu)
         {
-            var pendingSurveyResult = await afterSalesLookup.GetPendingSurveyForCustomerAsync(tenantId, senderPhone, ct);
-            if (pendingSurveyResult.IsSuccess && pendingSurveyResult.Value is not null)
+            var surveyResult = await TryHandlePendingSurveyResponseAsync(tenantId, senderPhone, text, ct);
+            if (!surveyResult.IsSuccess)
             {
-                await afterSalesLookup.SubmitSurveyRatingAsync(tenantId, senderPhone, rating, text, ct);
+                return Result.Failure(surveyResult.Error!);
+            }
+
+            if (surveyResult.Value)
+            {
                 session.Reset();
                 await sessionRepository.UpdateAsync(session, ct);
-
-                var storeProfile = await storeProfileLookup.GetProfileAsync(tenantId, ct);
-                var storeName = storeProfile.Value?.TradeName ?? "Lava Aê";
-
-                var surveyReply = rating >= 4
-                    ? $"Muito obrigado pela sua avaliação de {rating} estrelas! 🌟\n\nFicamos extremamente felizes que tenha apreciado o serviço no *{storeName}*. Esperamos você em breve para a próxima lavagem!"
-                    : $"Agradecemos seu retorno sincero ({rating} estrelas). 🙏\n\nLamentamos que sua experiência não tenha sido impecável. Nosso time de atendimento entrará em contato para acolher suas observações e melhorar continuamente.";
-
-                return await SendBotReplyAsync(tenantId, session.CustomerPhone, surveyReply, ct);
+                return Result.Success();
             }
         }
 
@@ -1218,22 +1215,126 @@ public sealed class ChatbotConversationEngine(
         lower.StartsWith("pix ", StringComparison.Ordinal) ||
         lower.StartsWith("pagar ", StringComparison.Ordinal);
 
+    public async Task<Result<bool>> TryHandlePendingSurveyResponseAsync(
+        Guid tenantId,
+        string senderPhone,
+        string incomingText,
+        CancellationToken ct = default)
+    {
+        if (tenantId == Guid.Empty || string.IsNullOrWhiteSpace(senderPhone) || afterSalesLookup is null)
+        {
+            return Result<bool>.Success(false);
+        }
+
+        var text = incomingText.Trim();
+        if (!TryExtractRating(text, out var rating))
+        {
+            return Result<bool>.Success(false);
+        }
+
+        var pendingSurveyResult = await afterSalesLookup.GetPendingSurveyForCustomerAsync(tenantId, senderPhone, ct);
+        if (!pendingSurveyResult.IsSuccess || pendingSurveyResult.Value is null)
+        {
+            return Result<bool>.Success(false);
+        }
+
+        var submitResult = await afterSalesLookup.SubmitSurveyRatingAsync(tenantId, senderPhone, rating, text, ct);
+        if (!submitResult.IsSuccess)
+        {
+            return Result<bool>.Failure(submitResult.Error!);
+        }
+
+        var storeProfile = await storeProfileLookup.GetProfileAsync(tenantId, ct);
+        var storeName = storeProfile.Value?.TradeName ?? "Lava Aê";
+
+        var surveyReply = rating >= 4
+            ? $"Muito obrigado pela sua avaliação de {rating} estrelas! 🌟\n\nFicamos extremamente felizes que tenha apreciado o serviço no *{storeName}*. Esperamos você em breve para a próxima lavagem!"
+            : $"Agradecemos seu retorno sincero ({rating} estrelas). 🙏\n\nLamentamos que sua experiência não tenha sido impecável. Nosso time de atendimento entrará em contato para acolher suas observações e melhorar continuamente.";
+
+        var normalizedRecipient = new string(senderPhone.Where(char.IsDigit).ToArray());
+        var replyResult = await SendBotReplyAsync(tenantId, string.IsNullOrWhiteSpace(normalizedRecipient) ? senderPhone : normalizedRecipient, surveyReply, ct);
+        if (!replyResult.IsSuccess)
+        {
+            return Result<bool>.Failure(replyResult.Error!);
+        }
+
+        return Result<bool>.Success(true);
+    }
+
     private static bool TryExtractRating(string text, out int rating)
     {
-        var trimmed = text.Trim().ToLowerInvariant();
-        if (trimmed is "1" or "1 estrela" or "⭐" or "pessimo" or "péssimo") { rating = 1; return true; }
-        if (trimmed is "2" or "2 estrelas" or "⭐⭐" or "ruim") { rating = 2; return true; }
-        if (trimmed is "3" or "3 estrelas" or "⭐⭐⭐" or "regular") { rating = 3; return true; }
-        if (trimmed is "4" or "4 estrelas" or "⭐⭐⭐⭐" or "bom") { rating = 4; return true; }
-        if (trimmed is "5" or "5 estrelas" or "⭐⭐⭐⭐⭐" or "excelente" or "otimo" or "ótimo") { rating = 5; return true; }
-
-        if (int.TryParse(trimmed, out var num) && num >= 1 && num <= 5)
+        rating = 0;
+        if (string.IsNullOrWhiteSpace(text))
         {
-            rating = num;
+            return false;
+        }
+
+        // Normaliza emojis keycap (ex.: "5️⃣" -> "5") removendo variation selector e combining enclosing keycap
+        var normalized = text
+            .Replace("\uFE0F", string.Empty, StringComparison.Ordinal)
+            .Replace("\u20E3", string.Empty, StringComparison.Ordinal)
+            .Trim();
+
+        var lower = normalized.ToLowerInvariant();
+
+        // Evita confundir datas (ex.: "5/10", "05/10", "5-10") com nota
+        if (Regex.IsMatch(lower, @"^\d{1,2}\s*[/\-\.]\s*\d{1,2}"))
+        {
+            return false;
+        }
+
+        // Estrelas repetidas (1 a 5)
+        var starMatches = Regex.Match(normalized, @"^(⭐{1,5})(?:\s*$|[\s\-–—,:;!.].*)$");
+        if (starMatches.Success)
+        {
+            rating = starMatches.Groups[1].Value.Length;
             return true;
         }
 
-        rating = 0;
+        // Nota numérica isolada ou com prefixo "nota" / comentário (ex.: "5", "5 - Excelente", "nota 4, muito bom", "5 estrelas!")
+        var numericMatch = Regex.Match(lower, @"^(?:nota\s*[:\-]?\s*)?([1-5])(?:\s*estrela(?:s)?)?(?:$|\s+.*|[\-–—,:;!.].*)$");
+        if (numericMatch.Success)
+        {
+            rating = numericMatch.Groups[1].Value[0] - '0';
+            return true;
+        }
+
+        // Palavras-chave textuais (checar compostos antes dos simples)
+        var cleanKeyword = lower.TrimEnd('!', '.', ',', ';', ' ');
+        if (cleanKeyword is "muito insatisfeito" or "pessimo" or "péssimo" ||
+            cleanKeyword.StartsWith("muito insatisfeito ", StringComparison.Ordinal))
+        {
+            rating = 1;
+            return true;
+        }
+
+        if (cleanKeyword is "insatisfeito" or "ruim" ||
+            cleanKeyword.StartsWith("insatisfeito ", StringComparison.Ordinal))
+        {
+            rating = 2;
+            return true;
+        }
+
+        if (cleanKeyword is "regular" || cleanKeyword.StartsWith("regular ", StringComparison.Ordinal))
+        {
+            rating = 3;
+            return true;
+        }
+
+        if (cleanKeyword is "bom" or "muito bom" ||
+            cleanKeyword.StartsWith("muito bom ", StringComparison.Ordinal))
+        {
+            rating = 4;
+            return true;
+        }
+
+        if (cleanKeyword is "excelente" or "otimo" or "ótimo" ||
+            cleanKeyword.StartsWith("excelente ", StringComparison.Ordinal))
+        {
+            rating = 5;
+            return true;
+        }
+
         return false;
     }
 

@@ -67,6 +67,18 @@ public sealed class AfterSalesApplicationServiceTests
     }
 
     [Fact]
+    public async Task RegisterPickupAsync_Should_Fail_When_WorkOrder_Is_Not_Paid()
+    {
+        var (_, _, workOrder) = await SeedWorkOrderAsync(WorkOrderStatus.ReadyForPickup, isPaid: false);
+
+        var result = await _afterSalesService.RegisterPickupAsync(_tenantId, workOrder.Id);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("work_order.payment_required_for_pickup", result.Error?.Code);
+        Assert.Equal(ErrorType.Conflict, result.Error?.Type);
+    }
+
+    [Fact]
     public async Task ScanAndDispatchPendingSurveysAsync_Should_Dispatch_When_1Hour_Passed_And_OptedIn()
     {
         var (customer, vehicle, workOrder) = await SeedWorkOrderAsync(WorkOrderStatus.ReadyForPickup);
@@ -124,6 +136,42 @@ public sealed class AfterSalesApplicationServiceTests
         Assert.Equal(5, workOrder.SurveyRating);
         Assert.Equal("Serviço perfeito!", workOrder.SurveyFeedback);
         Assert.NotNull(workOrder.SurveyRespondedAtUtc);
+    }
+
+    [Fact]
+    public async Task SubmitSurveyRatingAsync_Should_Update_Pending_Survey_Even_When_Newer_Order_Has_No_Survey()
+    {
+        var (customer, _, olderOrder) = await SeedWorkOrderAsync(WorkOrderStatus.ReadyForPickup);
+        olderOrder.RegisterPickup(DateTimeOffset.UtcNow.AddHours(-3));
+        olderOrder.RecordSatisfactionSurveySent(DateTimeOffset.UtcNow.AddHours(-2));
+
+        var (_, _, newerOrder) = await SeedWorkOrderAsync(WorkOrderStatus.ReadyForPickup);
+        newerOrder.RegisterPickup(DateTimeOffset.UtcNow.AddMinutes(-15));
+
+        var pending = await _afterSalesService.GetPendingSurveyForCustomerAsync(_tenantId, customer.Phone);
+        Assert.True(pending.IsSuccess);
+        Assert.NotNull(pending.Value);
+        Assert.Equal(olderOrder.Id, pending.Value!.WorkOrderId);
+
+        var result = await _afterSalesService.SubmitSurveyRatingAsync(_tenantId, customer.Phone, 4, "4 - Bom");
+        Assert.True(result.IsSuccess);
+        Assert.Equal(4, olderOrder.SurveyRating);
+        Assert.Null(newerOrder.SurveyRating);
+    }
+
+    [Fact]
+    public async Task SubmitSurveyRatingAsync_Should_Return_Failure_When_SaveChanges_Fails()
+    {
+        var (customer, _, workOrder) = await SeedWorkOrderAsync(WorkOrderStatus.ReadyForPickup);
+        workOrder.RegisterPickup(DateTimeOffset.UtcNow.AddHours(-2));
+        workOrder.RecordSatisfactionSurveySent(DateTimeOffset.UtcNow.AddHours(-1));
+
+        _unitOfWork.NextError = new Error("db.error", "Falha ao persistir.", ErrorType.Conflict);
+
+        var result = await _afterSalesService.SubmitSurveyRatingAsync(_tenantId, customer.Phone, 5, "5");
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("db.error", result.Error?.Code);
     }
 
     [Fact]
@@ -210,7 +258,7 @@ public sealed class AfterSalesApplicationServiceTests
         Assert.Contains("Civic", _dispatcher.SentMessages[0].Message);
     }
 
-    private async Task<(Customer, Vehicle, WorkOrder)> SeedWorkOrderAsync(WorkOrderStatus status)
+    private async Task<(Customer, Vehicle, WorkOrder)> SeedWorkOrderAsync(WorkOrderStatus status, bool isPaid = true)
     {
         var customer = Customer.Create(_tenantId, "Cliente Teste", "11999990000").Value!;
         await _customerRepo.AddAsync(customer);
@@ -231,6 +279,11 @@ public sealed class AfterSalesApplicationServiceTests
                 order.ChangeStatus(WorkOrderStatus.QualityControl);
             if (status is WorkOrderStatus.ReadyForPickup)
                 order.ChangeStatus(WorkOrderStatus.ReadyForPickup);
+        }
+
+        if (isPaid)
+        {
+            order.MarkPaymentConfirmed(order.TotalAmount, PaymentMethodConstants.Pix, DateTimeOffset.UtcNow);
         }
 
         await _workOrderRepo.AddAsync(order);
@@ -260,6 +313,15 @@ public sealed class AfterSalesApplicationServiceTests
             Task.FromResult(_orders
                 .Where(o => o.TenantId == tenantId && o.PickedUpAtUtc.HasValue)
                 .OrderByDescending(o => o.PickedUpAtUtc)
+                .FirstOrDefault());
+
+        public Task<WorkOrder?> GetLatestPendingSurveyOrderByPhoneAsync(Guid tenantId, string customerPhone, CancellationToken ct = default) =>
+            Task.FromResult(_orders
+                .Where(o => o.TenantId == tenantId &&
+                            o.SurveySentAtUtc.HasValue &&
+                            !o.SurveyRating.HasValue &&
+                            o.SurveyFeedback != "[Ignorado: Cliente com Opt-out ativo]")
+                .OrderByDescending(o => o.SurveySentAtUtc)
                 .FirstOrDefault());
 
         public Task<WorkOrder?> GetActiveOrderByPhoneAsync(Guid tenantId, string customerPhone, CancellationToken ct = default) =>
@@ -429,6 +491,11 @@ public sealed class AfterSalesApplicationServiceTests
 
     private sealed class FakeUnitOfWork : IUnitOfWork
     {
-        public Task<Result<int>> SaveChangesAsync(CancellationToken ct = default) => Task.FromResult(Result<int>.Success(1));
+        public Error? NextError { get; set; }
+
+        public Task<Result<int>> SaveChangesAsync(CancellationToken ct = default) =>
+            NextError is not null
+                ? Task.FromResult(Result<int>.Failure(NextError))
+                : Task.FromResult(Result<int>.Success(1));
     }
 }

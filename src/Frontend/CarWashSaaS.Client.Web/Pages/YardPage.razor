@@ -260,8 +260,14 @@
         }
         catch (Exception ex)
         {
-            _actionError = $"Falha ao registrar retirada: {ex.Message}";
+            _actionError = !card.IsPaid
+                ? $"Pagamento registrado com sucesso, mas não foi possível concluir a retirada automaticamente: {ex.Message}. Clique em Retirada novamente."
+                : $"Falha ao registrar retirada: {ex.Message}";
             ToastService.ShowError(_actionError);
+            if (!card.IsPaid)
+            {
+                await RefreshBoardAsync();
+            }
         }
         StateHasChanged();
     }

@@ -97,6 +97,63 @@ public sealed class InboundWhatsAppMessageHandlerTests
         Assert.NotNull(session);
     }
 
+    [Fact]
+    public async Task HandleAsync_WhenAiChatbotNotAllowed_And_PendingSurveyRatingReceived_ShouldRecordSurveyWithoutFallback()
+    {
+        var quotaLookup = new ConfigurableFakeQuotaLookup(allowedFeatures: []);
+        var dispatcher = new FakeOutboundDispatcher();
+        var storeProfileLookup = new FakeStoreProfileLookup("Lava Aê Express");
+        var sessionRepo = new FakeChatbotSessionRepository();
+        var afterSalesLookup = new FakeAfterSalesLookup
+        {
+            PendingSurvey = new SatisfactionSurveyDto(
+                Guid.NewGuid(),
+                Guid.NewGuid(),
+                "Carlos",
+                _senderPhone,
+                "ABC1D23",
+                "HatchSedan",
+                DateTimeOffset.UtcNow.AddHours(-2),
+                DateTimeOffset.UtcNow.AddHours(-1),
+                null,
+                null,
+                null,
+                "Aguardando Resposta")
+        };
+
+        var engine = new ChatbotConversationEngine(
+            sessionRepo,
+            new FakeSchedulingLookup(),
+            storeProfileLookup,
+            dispatcher,
+            afterSalesLookup: afterSalesLookup);
+
+        var handler = new InboundWhatsAppMessageHandler(
+            engine,
+            NullLogger<InboundWhatsAppMessageHandler>.Instance,
+            quotaLookup,
+            dispatcher,
+            storeProfileLookup);
+
+        var payload = JsonSerializer.Serialize(new InboundWhatsAppReceivedEvent(
+            _tenantId,
+            _senderPhone,
+            "Carlos",
+            "5 - Excelente!",
+            "MSG-3",
+            DateTimeOffset.UtcNow));
+
+        var message = new TenantQueueMessage(_tenantId, InboundWhatsAppMessageHandler.InboundWhatsAppDispatchEventType, payload);
+
+        await handler.HandleAsync(message, CancellationToken.None);
+
+        Assert.NotNull(afterSalesLookup.LastSubmittedRating);
+        Assert.Equal(5, afterSalesLookup.LastSubmittedRating.Value.Rating);
+        Assert.Single(dispatcher.SentMessages);
+        Assert.Contains("Muito obrigado pela sua avaliação de 5 estrelas", dispatcher.SentMessages[0].Text);
+        Assert.DoesNotContain("atendimento digital automatizado não está ativo", dispatcher.SentMessages[0].Text);
+    }
+
     private sealed class ConfigurableFakeQuotaLookup(HashSet<SaasFeature> allowedFeatures) : ITenantPlanQuotaLookup
     {
         public Task<Result<TenantQuotaStatusDto>> CheckWorkOrderQuotaAsync(Guid tenantId, CancellationToken ct = default) =>
@@ -228,5 +285,23 @@ public sealed class InboundWhatsAppMessageHandlerTests
 
         public Task<Result<BookingSummaryDto?>> GetUpcomingBookingForCustomerAsync(Guid tenantId, string customerPhone, CancellationToken ct = default) =>
             Task.FromResult<Result<BookingSummaryDto?>>(Result<BookingSummaryDto?>.Success(null));
+    }
+
+    private sealed class FakeAfterSalesLookup : IAfterSalesLookup
+    {
+        public SatisfactionSurveyDto? PendingSurvey { get; set; }
+        public (int Rating, string? Comment)? LastSubmittedRating { get; private set; }
+
+        public Task<Result<WorkOrderDto>> RegisterPickupAsync(Guid tenantId, Guid workOrderId, DateTimeOffset? pickedUpAtUtc = null, string? notes = null, CancellationToken ct = default) =>
+            Task.FromResult(Result<WorkOrderDto>.Failure(new Error("not_impl", "Not implemented", ErrorType.Validation)));
+
+        public Task<Result> SubmitSurveyRatingAsync(Guid tenantId, string customerPhone, int rating, string? feedbackComment = null, CancellationToken ct = default)
+        {
+            LastSubmittedRating = (rating, feedbackComment);
+            return Task.FromResult(Result.Success());
+        }
+
+        public Task<Result<SatisfactionSurveyDto?>> GetPendingSurveyForCustomerAsync(Guid tenantId, string customerPhone, CancellationToken ct = default) =>
+            Task.FromResult(Result<SatisfactionSurveyDto?>.Success(PendingSurvey));
     }
 }

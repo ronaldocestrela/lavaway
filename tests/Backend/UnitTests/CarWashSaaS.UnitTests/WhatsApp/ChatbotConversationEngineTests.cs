@@ -480,6 +480,7 @@ public sealed class ChatbotConversationEngineTests
     private sealed class FakeAfterSalesLookup : IAfterSalesLookup
     {
         public SatisfactionSurveyDto? PendingSurvey { get; set; }
+        public Error? SubmitError { get; set; }
         public (int Rating, string? Comment)? LastSubmittedRating { get; private set; }
 
         public Task<Result<WorkOrderDto>> RegisterPickupAsync(Guid tenantId, Guid workOrderId, DateTimeOffset? pickedUpAtUtc = null, string? notes = null, CancellationToken ct = default)
@@ -489,6 +490,11 @@ public sealed class ChatbotConversationEngineTests
 
         public Task<Result> SubmitSurveyRatingAsync(Guid tenantId, string customerPhone, int rating, string? feedbackComment = null, CancellationToken ct = default)
         {
+            if (SubmitError is not null)
+            {
+                return Task.FromResult(Result.Failure(SubmitError));
+            }
+
             LastSubmittedRating = (rating, feedbackComment);
             return Task.FromResult(Result.Success());
         }
@@ -540,9 +546,14 @@ public sealed class ChatbotConversationEngineTests
 
     [Theory]
     [InlineData("5", 5)]
+    [InlineData("5️⃣", 5)]
+    [InlineData("5 - Excelente, adorei!", 5)]
+    [InlineData("Nota 5", 5)]
     [InlineData("⭐⭐⭐⭐⭐", 5)]
     [InlineData("Excelente", 5)]
     [InlineData("4", 4)]
+    [InlineData("4! Muito bom", 4)]
+    [InlineData("Muito bom", 4)]
     public async Task ProcessIncomingMessage_When_Survey_Pending_And_High_Rating_Received_Should_Submit_And_Thank(string input, int expectedRating)
     {
         _afterSalesLookup.PendingSurvey = new SatisfactionSurveyDto(
@@ -561,8 +572,12 @@ public sealed class ChatbotConversationEngineTests
 
     [Theory]
     [InlineData("1", 1)]
+    [InlineData("1️⃣", 1)]
+    [InlineData("Muito insatisfeito", 1)]
     [InlineData("2", 2)]
+    [InlineData("Insatisfeito", 2)]
     [InlineData("3", 3)]
+    [InlineData("Nota 3, regular", 3)]
     public async Task ProcessIncomingMessage_When_Survey_Pending_And_Low_Rating_Received_Should_Submit_And_Empathize(string input, int expectedRating)
     {
         _afterSalesLookup.PendingSurvey = new SatisfactionSurveyDto(
@@ -577,6 +592,32 @@ public sealed class ChatbotConversationEngineTests
         Assert.Single(_dispatcher.SentMessages);
         Assert.Contains("retorno sincero", _dispatcher.SentMessages[0].Text);
         Assert.Contains("Lamentamos que sua experiência não tenha sido impecável", _dispatcher.SentMessages[0].Text);
+    }
+
+    [Fact]
+    public async Task ProcessIncomingMessage_When_Survey_Pending_And_Date_Received_Should_Not_Treat_As_Rating()
+    {
+        _afterSalesLookup.PendingSurvey = new SatisfactionSurveyDto(
+            Guid.NewGuid(), Guid.NewGuid(), "João", _customerPhone, "ABC1D23", "Corolla", DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddMinutes(-30), null, null, null, "Pendente");
+
+        var result = await _sut.ProcessIncomingMessageAsync(_tenantId, _customerPhone, "João", "5/10");
+
+        Assert.True(result.IsSuccess);
+        Assert.Null(_afterSalesLookup.LastSubmittedRating);
+    }
+
+    [Fact]
+    public async Task ProcessIncomingMessage_When_Survey_Submit_Fails_Should_Return_Failure_And_Not_Send_ThankYou()
+    {
+        _afterSalesLookup.PendingSurvey = new SatisfactionSurveyDto(
+            Guid.NewGuid(), Guid.NewGuid(), "João", _customerPhone, "ABC1D23", "Corolla", DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddMinutes(-30), null, null, null, "Pendente");
+        _afterSalesLookup.SubmitError = new Error("after_sales.save_failed", "Erro ao salvar", ErrorType.Conflict);
+
+        var result = await _sut.ProcessIncomingMessageAsync(_tenantId, _customerPhone, "João", "5");
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("after_sales.save_failed", result.Error?.Code);
+        Assert.Empty(_dispatcher.SentMessages);
     }
 
     [Theory]
