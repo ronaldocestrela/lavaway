@@ -92,9 +92,16 @@ public sealed class PlatformTenantHealthLookupsIntegrationTests(SqlServerFixture
         // 3. Seed YardOperations WorkOrders
         await using (var yardDbA = new YardOperationsDbContext(fixture.CreateYardOperationsOptions(), accessorA))
         {
-            var item = WorkOrderItem.Create(tenantA, Guid.NewGuid(), "Lavagem Completa", 100m, 45).Value!;
-            var wo1 = WorkOrder.Create(tenantA, Guid.NewGuid(), Guid.NewGuid(), [item]).Value!;
-            var wo2 = WorkOrder.Create(tenantA, Guid.NewGuid(), Guid.NewGuid(), [item]).Value!;
+            var customerA = Customer.Create(tenantA, "Cliente Health A", "11999990001").Value!;
+            var vehicleA = Vehicle.Create(tenantA, customerA.Id, "HLT1A01", VehicleSize.HatchSedan).Value!;
+            await yardDbA.Customers.AddAsync(customerA);
+            await yardDbA.Vehicles.AddAsync(vehicleA);
+            await yardDbA.SaveChangesAsync();
+
+            var item1 = WorkOrderItem.Create(tenantA, Guid.NewGuid(), "Lavagem Completa", 100m, 45).Value!;
+            var item2 = WorkOrderItem.Create(tenantA, Guid.NewGuid(), "Lavagem Completa", 100m, 45).Value!;
+            var wo1 = WorkOrder.Create(tenantA, customerA.Id, vehicleA.Id, [item1]).Value!;
+            var wo2 = WorkOrder.Create(tenantA, customerA.Id, vehicleA.Id, [item2]).Value!;
             await yardDbA.WorkOrders.AddRangeAsync(wo1, wo2);
             await yardDbA.SaveChangesAsync();
         }
