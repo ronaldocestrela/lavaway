@@ -7,7 +7,8 @@ public sealed class CashRegisterApplicationService(
     ICashTransactionRepository cashTransactionRepository,
     IDailyCashClosingRepository dailyCashClosingRepository,
     IWorkOrderPaymentSettlementService workOrderPaymentSettlementService,
-    ISubscriptionUsageService? subscriptionUsageService = null)
+    ISubscriptionUsageService? subscriptionUsageService = null,
+    IUserDisplayNameResolver? userDisplayNameResolver = null)
 {
     public async Task<Result<CashTransactionDto>> RegisterWorkOrderPaymentAsync(
         Guid tenantId,
@@ -202,11 +203,16 @@ public sealed class CashRegisterApplicationService(
 
         var isClosed = closing is not null && closing.Status == DailyCashClosingStatus.Closed;
 
+        var resolvedNames = await ResolveLegacyUserNamesAsync(tenantId, transactions, closing is null ? [] : [closing], ct);
+        var closedByUserName = closing is null
+            ? null
+            : ResolveDisplayName(closing.ClosedByUserId == Guid.Empty ? null : closing.ClosedByUserId, closing.ClosedByUserName, resolvedNames);
+
         var summary = new DailyCashSummaryDto(
             date,
             isClosed,
             closing?.ClosedAtUtc,
-            closing?.ClosedByUserName,
+            closedByUserName,
             totalIncome,
             totalPix,
             totalCash,
@@ -219,7 +225,7 @@ public sealed class CashRegisterApplicationService(
             closing?.CashDifference,
             closing?.Notes,
             transactions.Count,
-            transactions.Select(MapToDto).ToList());
+            transactions.Select(t => MapToDto(t, resolvedNames)).ToList());
 
         return Result<DailyCashSummaryDto>.Success(summary);
     }
@@ -321,11 +327,87 @@ public sealed class CashRegisterApplicationService(
         }
 
         var closings = await dailyCashClosingRepository.ListRecentAsync(tenantId, count, ct);
-        var dtos = closings.Select(MapToClosingDto).ToList();
+        var resolvedNames = await ResolveLegacyUserNamesAsync(tenantId, [], closings, ct);
+        var dtos = closings.Select(c => MapToClosingDto(c, resolvedNames)).ToList();
         return Result<IReadOnlyList<DailyCashClosingDto>>.Success(dtos);
     }
 
-    private static CashTransactionDto MapToDto(CashTransaction t) => new(
+    private async Task<IReadOnlyDictionary<Guid, string>> ResolveLegacyUserNamesAsync(
+        Guid tenantId,
+        IReadOnlyList<CashTransaction> transactions,
+        IReadOnlyList<DailyCashClosing> closings,
+        CancellationToken ct)
+    {
+        if (userDisplayNameResolver is null)
+        {
+            return new Dictionary<Guid, string>();
+        }
+
+        var idsToResolve = new HashSet<Guid>();
+
+        foreach (var t in transactions)
+        {
+            var id = ExtractResolvableUserId(t.RegisteredByUserId, t.RegisteredByUserName);
+            if (id.HasValue)
+            {
+                idsToResolve.Add(id.Value);
+            }
+        }
+
+        foreach (var c in closings)
+        {
+            var id = ExtractResolvableUserId(c.ClosedByUserId == Guid.Empty ? null : c.ClosedByUserId, c.ClosedByUserName);
+            if (id.HasValue)
+            {
+                idsToResolve.Add(id.Value);
+            }
+        }
+
+        if (idsToResolve.Count == 0)
+        {
+            return new Dictionary<Guid, string>();
+        }
+
+        return await userDisplayNameResolver.ResolveDisplayNamesAsync(tenantId, idsToResolve, ct);
+    }
+
+    private static Guid? ExtractResolvableUserId(Guid? userId, string? storedName)
+    {
+        if (Guid.TryParse(storedName, out var parsedFromName) && parsedFromName != Guid.Empty)
+        {
+            return parsedFromName;
+        }
+
+        if (string.IsNullOrWhiteSpace(storedName) && userId.HasValue && userId.Value != Guid.Empty)
+        {
+            return userId.Value;
+        }
+
+        return null;
+    }
+
+    private static string? ResolveDisplayName(
+        Guid? userId,
+        string? storedName,
+        IReadOnlyDictionary<Guid, string>? resolvedNames)
+    {
+        if (resolvedNames is null || resolvedNames.Count == 0)
+        {
+            return storedName;
+        }
+
+        var resolvableId = ExtractResolvableUserId(userId, storedName);
+        if (resolvableId.HasValue && resolvedNames.TryGetValue(resolvableId.Value, out var resolvedName))
+        {
+            return resolvedName;
+        }
+
+        return storedName;
+    }
+
+    private static CashTransactionDto MapToDto(
+        CashTransaction t,
+        IReadOnlyDictionary<Guid, string>? resolvedNames = null) => new(
         t.Id,
         t.TenantId,
         t.WorkOrderId,
@@ -335,16 +417,18 @@ public sealed class CashRegisterApplicationService(
         t.Description,
         t.OccurredAtUtc,
         t.RegisteredByUserId,
-        t.RegisteredByUserName,
+        ResolveDisplayName(t.RegisteredByUserId, t.RegisteredByUserName, resolvedNames),
         t.ExternalReference);
 
-    private static DailyCashClosingDto MapToClosingDto(DailyCashClosing c) => new(
+    private static DailyCashClosingDto MapToClosingDto(
+        DailyCashClosing c,
+        IReadOnlyDictionary<Guid, string>? resolvedNames = null) => new(
         c.Id,
         c.TenantId,
         c.ClosingDate,
         c.ClosedAtUtc,
         c.ClosedByUserId,
-        c.ClosedByUserName,
+        ResolveDisplayName(c.ClosedByUserId == Guid.Empty ? null : c.ClosedByUserId, c.ClosedByUserName, resolvedNames) ?? c.ClosedByUserName,
         c.TotalIncome,
         c.TotalPix,
         c.TotalCash,
