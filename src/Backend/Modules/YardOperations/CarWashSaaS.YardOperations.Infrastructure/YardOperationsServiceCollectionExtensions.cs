@@ -11,4 +11,10 @@ public static class YardOperationsServiceCollectionExtensions
         services.AddScoped<ICommissionSummaryLookup, CommissionSummaryLookupService>();
         return services;
     }
+
+    public static IServiceCollection AddYardOperationsPlatformHealthLookup(this IServiceCollection services)
+    {
+        services.AddScoped<IPlatformTenantHealthYardLookup, PlatformTenantHealthYardLookup>();
+        return services;
+    }
 }
