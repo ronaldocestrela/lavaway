@@ -101,6 +101,46 @@
         }
     </div>
 
+    <!-- Modal: Erro de Capacidade Máxima do Pátio -->
+    @if (IsCapacityModalOpen)
+    {
+        <div class="modal-backdrop" @onclick="CloseCapacityErrorModalAsync">
+            <div class="modal-dialog modal-dialog-capacity-error"
+                 role="alertdialog"
+                 aria-modal="true"
+                 aria-labelledby="capacity-modal-title"
+                 @onclick:stopPropagation="true">
+                <div class="modal-header">
+                    <span class="modal-eyebrow modal-eyebrow-error">CAPACIDADE MÁXIMA ATINGIDA</span>
+                    <h3 id="capacity-modal-title" class="modal-title">Pátio lotado</h3>
+                    @if (!string.IsNullOrWhiteSpace(EffectiveCapacityErrorPlate))
+                    {
+                        <div class="modal-plate-tag">@EffectiveCapacityErrorPlate</div>
+                    }
+                </div>
+
+                <div class="modal-body">
+                    @if (Board.CapacityTotalBoxes > 0)
+                    {
+                        <div class="capacity-error-badge">
+                            <span>&#9888;</span>
+                            <span><strong>@Board.OccupiedBoxes / @Board.CapacityTotalBoxes</strong> boxes ocupados no momento</span>
+                        </div>
+                    }
+                    <p class="modal-desc">@EffectiveCapacityErrorMessage</p>
+                </div>
+
+                <div class="modal-footer">
+                    <button type="button"
+                            class="btn-modal btn-confirm-error"
+                            @onclick="CloseCapacityErrorModalAsync">
+                        <span>Entendi</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    }
+
     <!-- Modal: Retornar Etapa (Refação com Justificativa) -->
     @if (_isReworkModalOpen && _targetReworkCard is not null)
     {
@@ -297,8 +337,11 @@
     [Parameter] public bool IsRefreshing { get; set; }
     [Parameter] public bool IsLiveConnected { get; set; }
     [Parameter] public string? ErrorMessage { get; set; }
+    [Parameter] public string? CapacityErrorMessage { get; set; }
+    [Parameter] public string? CapacityErrorPlate { get; set; }
     [Parameter] public EventCallback OnRefreshRequested { get; set; }
     [Parameter] public EventCallback<ErrorMessageDismissArgs> OnErrorDismissed { get; set; }
+    [Parameter] public EventCallback OnCapacityErrorDismissed { get; set; }
     [Parameter] public EventCallback<WorkOrderStatusChangeArgs> OnStatusChangeRequested { get; set; }
     [Parameter] public EventCallback<WorkOrderOperatorAssignArgs> OnOperatorAssignRequested { get; set; }
     [Parameter] public EventCallback<WorkOrderKanbanCardDto> OnComparisonGalleryRequested { get; set; }
@@ -324,6 +367,24 @@
     private string _searchQuery = string.Empty;
     private Guid? _selectedOperatorFilter;
     private WorkOrderKanbanCardDto? _draggedCard;
+
+    // Capacity exceeded modal state
+    private bool _isLocalCapacityModalOpen;
+    private string? _localCapacityErrorMessage;
+    private string? _localCapacityErrorPlate;
+
+    private bool IsCapacityModalOpen =>
+        _isLocalCapacityModalOpen || !string.IsNullOrWhiteSpace(CapacityErrorMessage);
+
+    private string EffectiveCapacityErrorMessage =>
+        !string.IsNullOrWhiteSpace(_localCapacityErrorMessage)
+            ? _localCapacityErrorMessage
+            : CapacityErrorMessage ?? "Capacidade máxima do pátio atingida. Libere um veículo antes de iniciar uma nova lavagem.";
+
+    private string? EffectiveCapacityErrorPlate =>
+        !string.IsNullOrWhiteSpace(_localCapacityErrorPlate)
+            ? _localCapacityErrorPlate
+            : CapacityErrorPlate;
 
     // Rework modal state
     private bool _isReworkModalOpen;
@@ -505,6 +566,13 @@
         if (_draggedCard is null) return;
         if (_draggedCard.Status == targetStatus) return;
 
+        if (IsYardCapacityExceededForTransition(_draggedCard.Status, targetStatus))
+        {
+            OpenLocalCapacityErrorModal(_draggedCard.Plate);
+            _draggedCard = null;
+            return;
+        }
+
         // Check if forward or rework
         var isRework = (targetStatus == WorkOrderStatusConstants.Finishing || targetStatus == WorkOrderStatusConstants.InWashing)
             && (_draggedCard.Status == WorkOrderStatusConstants.QualityControl || _draggedCard.Status == WorkOrderStatusConstants.Finishing);
@@ -533,11 +601,45 @@
         var nextStatus = YardKanbanCard.GetNextStatus(card.Status);
         if (nextStatus is null) return;
 
+        if (IsYardCapacityExceededForTransition(card.Status, nextStatus))
+        {
+            OpenLocalCapacityErrorModal(card.Plate);
+            return;
+        }
+
         OnStatusChangeRequested.InvokeAsync(new WorkOrderStatusChangeArgs(
             card.Id,
             nextStatus,
             card.AssignedOperatorId,
             null));
+    }
+
+    private bool IsYardCapacityExceededForTransition(string currentStatus, string targetStatus) =>
+        currentStatus == WorkOrderStatusConstants.Waiting &&
+        targetStatus == WorkOrderStatusConstants.InWashing &&
+        Board is not null &&
+        Board.CapacityTotalBoxes > 0 &&
+        Board.OccupiedBoxes >= Board.CapacityTotalBoxes;
+
+    private void OpenLocalCapacityErrorModal(string? plate)
+    {
+        var occupied = Board?.OccupiedBoxes ?? 0;
+        var total = Board?.CapacityTotalBoxes ?? 0;
+        _localCapacityErrorPlate = plate;
+        _localCapacityErrorMessage = $"Capacidade máxima do pátio atingida ({occupied}/{total} boxes ocupados). Finalize ou libere um veículo antes de iniciar uma nova lavagem.";
+        _isLocalCapacityModalOpen = true;
+    }
+
+    private async Task CloseCapacityErrorModalAsync()
+    {
+        _isLocalCapacityModalOpen = false;
+        _localCapacityErrorMessage = null;
+        _localCapacityErrorPlate = null;
+
+        if (OnCapacityErrorDismissed.HasDelegate)
+        {
+            await OnCapacityErrorDismissed.InvokeAsync();
+        }
     }
 
     private void HandleCardRewind(WorkOrderKanbanCardDto card)

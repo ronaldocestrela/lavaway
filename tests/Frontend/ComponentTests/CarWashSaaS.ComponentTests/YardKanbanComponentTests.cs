@@ -374,5 +374,69 @@ public sealed class YardKanbanComponentTests : BunitContext
         Assert.Contains("Lucas Mendes", cut.Markup);
         Assert.NotEmpty(cut.FindAll(".btn-add-secondary-operator"));
     }
+
+    [Fact]
+    public void YardKanbanBoard_WhenCapacityIsFull_ClickingStartWash_ShouldOpenCapacityErrorModal_AndNotTriggerStatusChange()
+    {
+        var waitingCard = CreateSampleCard("Waiting", "WAIT123");
+        var washingCard = CreateSampleCard("InWashing", "WASH456");
+        var columns = new List<YardKanbanColumnDto>
+        {
+            new("Waiting", "Aguardando", 1, [waitingCard]),
+            new("InWashing", "Em Lavagem", 1, [washingCard]),
+            new("Finishing", "Secagem / Acabamento", 0, []),
+            new("QualityControl", "Controle de Qualidade", 0, []),
+            new("ReadyForPickup", "Pronto para Retirada", 0, [])
+        };
+
+        var board = new YardKanbanBoardDto(columns, 2, 1, 1);
+        var statusChangeTriggered = false;
+
+        var cut = Render<YardKanbanBoard>(parameters => parameters
+            .Add(p => p.Board, board)
+            .Add(p => p.OnStatusChangeRequested, _ => statusChangeTriggered = true));
+
+        var startWashButton = cut.Find($"#card-{waitingCard.Id} button.btn-advance");
+        startWashButton.Click();
+
+        Assert.False(statusChangeTriggered);
+        var modal = cut.Find(".modal-dialog-capacity-error");
+        Assert.Contains("CAPACIDADE MÁXIMA ATINGIDA", modal.TextContent);
+        Assert.Contains("Pátio lotado", modal.TextContent);
+        Assert.Contains("WAIT123", modal.TextContent);
+        Assert.Contains("1 / 1", modal.TextContent);
+
+        cut.Find(".modal-dialog-capacity-error button.btn-confirm-error").Click();
+        Assert.Empty(cut.FindAll(".modal-dialog-capacity-error"));
+    }
+
+    [Fact]
+    public void YardKanbanBoard_WhenCapacityErrorMessageIsProvided_ShouldRenderCapacityErrorModal_AndDismissOnClose()
+    {
+        var columns = new List<YardKanbanColumnDto>
+        {
+            new("Waiting", "Aguardando", 0, []),
+            new("InWashing", "Em Lavagem", 0, []),
+            new("Finishing", "Secagem / Acabamento", 0, []),
+            new("QualityControl", "Controle de Qualidade", 0, []),
+            new("ReadyForPickup", "Pronto para Retirada", 0, [])
+        };
+
+        var board = new YardKanbanBoardDto(columns, 2, 2, 2);
+        var dismissed = false;
+
+        var cut = Render<YardKanbanBoard>(parameters => parameters
+            .Add(p => p.Board, board)
+            .Add(p => p.CapacityErrorMessage, "Capacidade máxima do pátio atingida (2/2 boxes ocupados).")
+            .Add(p => p.CapacityErrorPlate, "ABC1D23")
+            .Add(p => p.OnCapacityErrorDismissed, () => dismissed = true));
+
+        var modal = cut.Find(".modal-dialog-capacity-error");
+        Assert.Contains("Capacidade máxima do pátio atingida (2/2 boxes ocupados).", modal.TextContent);
+        Assert.Contains("ABC1D23", modal.TextContent);
+
+        cut.Find(".modal-dialog-capacity-error button.btn-confirm-error").Click();
+        Assert.True(dismissed);
+    }
 }
 

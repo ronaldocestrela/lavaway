@@ -50,8 +50,11 @@
                          IsRefreshing="_isRefreshing"
                          IsLiveConnected="true"
                          ErrorMessage="@_actionError"
+                         CapacityErrorMessage="@_capacityErrorMessage"
+                         CapacityErrorPlate="@_capacityErrorPlate"
                          OnRefreshRequested="RefreshBoardAsync"
                          OnErrorDismissed="HandleErrorDismissed"
+                         OnCapacityErrorDismissed="HandleCapacityErrorDismissed"
                          OnStatusChangeRequested="HandleStatusChangeAsync"
                          OnOperatorAssignRequested="HandleOperatorAssignAsync"
                          OnComparisonGalleryRequested="HandleComparisonGalleryRequested"
@@ -78,6 +81,8 @@
     private bool _isRefreshing;
     private string? _loadError;
     private string? _actionError;
+    private string? _capacityErrorMessage;
+    private string? _capacityErrorPlate;
     private Guid? _selectedGalleryWorkOrderId;
     private System.Threading.Timer? _pollTimer;
 
@@ -165,12 +170,23 @@
     private async Task HandleStatusChangeAsync(YardKanbanBoard.WorkOrderStatusChangeArgs args)
     {
         _actionError = null;
+        _capacityErrorMessage = null;
+        _capacityErrorPlate = null;
         try
         {
             var request = new ChangeWorkOrderStatusRequest(args.TargetStatus, args.OperatorId, args.Notes);
             await WorkOrderApi.ChangeWorkOrderStatusAsync(args.WorkOrderId, request);
             ToastService.ShowSuccess("Status da ordem de serviço atualizado.");
             await RefreshBoardAsync();
+        }
+        catch (WorkOrderApiException ex) when (ex.ErrorCode == "yard.capacity.exceeded")
+        {
+            _capacityErrorPlate = _board?.Columns
+                .SelectMany(c => c.Cards)
+                .FirstOrDefault(c => c.Id == args.WorkOrderId)?.Plate;
+            _capacityErrorMessage = ex.Message;
+            await RefreshBoardAsync();
+            StateHasChanged();
         }
         catch (Exception ex)
         {
@@ -205,6 +221,12 @@
     private void HandleErrorDismissed(YardKanbanBoard.ErrorMessageDismissArgs _)
     {
         _actionError = null;
+    }
+
+    private void HandleCapacityErrorDismissed()
+    {
+        _capacityErrorMessage = null;
+        _capacityErrorPlate = null;
     }
 
     private void HandleComparisonGalleryRequested(WorkOrderKanbanCardDto card)

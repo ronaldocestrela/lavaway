@@ -105,8 +105,8 @@ public sealed class WorkOrderApiClient(HttpClient httpClient)
         using var response = await httpClient.DeleteAsync($"work-orders/{workOrderId}/post-service-photos/{photoId}", ct);
         if (!response.IsSuccessStatusCode)
         {
-            var message = await ReadErrorMessageAsync(response, ct);
-            throw new WorkOrderApiException(response.StatusCode, message);
+            var (errorCode, message) = await ReadErrorAsync(response, ct);
+            throw new WorkOrderApiException(response.StatusCode, message, errorCode);
         }
     }
 
@@ -156,8 +156,8 @@ public sealed class WorkOrderApiClient(HttpClient httpClient)
     {
         if (!response.IsSuccessStatusCode)
         {
-            var message = await ReadErrorMessageAsync(response, ct);
-            throw new WorkOrderApiException(response.StatusCode, message);
+            var (errorCode, message) = await ReadErrorAsync(response, ct);
+            throw new WorkOrderApiException(response.StatusCode, message, errorCode);
         }
 
         var value = await response.Content.ReadFromJsonAsync<T>(JsonOptions, cancellationToken: ct);
@@ -169,45 +169,52 @@ public sealed class WorkOrderApiClient(HttpClient httpClient)
         return value;
     }
 
-    private static async Task<string> ReadErrorMessageAsync(HttpResponseMessage response, CancellationToken ct)
+    private static async Task<(string? Code, string Message)> ReadErrorAsync(HttpResponseMessage response, CancellationToken ct)
     {
         try
         {
             var raw = await response.Content.ReadAsStringAsync(ct);
             if (string.IsNullOrWhiteSpace(raw))
             {
-                return $"Operação falhou com status {(int)response.StatusCode}.";
+                return (null, $"Operação falhou com status {(int)response.StatusCode}.");
             }
 
             using var doc = JsonDocument.Parse(raw);
             if (doc.RootElement.ValueKind == JsonValueKind.Object)
             {
+                string? code = null;
+                if (doc.RootElement.TryGetProperty("code", out var codeElement) && codeElement.ValueKind == JsonValueKind.String)
+                {
+                    code = codeElement.GetString();
+                }
+
                 if (doc.RootElement.TryGetProperty("description", out var description))
                 {
-                    return description.GetString() ?? raw;
+                    return (code, description.GetString() ?? raw);
                 }
 
                 if (doc.RootElement.TryGetProperty("detail", out var detail))
                 {
-                    return detail.GetString() ?? raw;
+                    return (code, detail.GetString() ?? raw);
                 }
 
                 if (doc.RootElement.TryGetProperty("title", out var title))
                 {
-                    return title.GetString() ?? raw;
+                    return (code, title.GetString() ?? raw);
                 }
             }
 
-            return raw;
+            return (null, raw);
         }
         catch
         {
-            return $"Operação falhou com status {(int)response.StatusCode}.";
+            return (null, $"Operação falhou com status {(int)response.StatusCode}.");
         }
     }
 }
 
-public sealed class WorkOrderApiException(HttpStatusCode statusCode, string message) : Exception(message)
+public sealed class WorkOrderApiException(HttpStatusCode statusCode, string message, string? errorCode = null) : Exception(message)
 {
     public HttpStatusCode StatusCode { get; } = statusCode;
+    public string? ErrorCode { get; } = errorCode;
 }

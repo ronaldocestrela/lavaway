@@ -55,6 +55,88 @@ public sealed class YardKanbanApplicationServiceTests
     }
 
     [Fact]
+    public async Task ChangeStatusAsync_WhenYardCapacityIsFull_ShouldRejectWaitingToInWashing()
+    {
+        var tenantId = Guid.CreateVersion7();
+        var env = new FakeYardOperationsEnvironment(tenantId);
+        env.YardCapacities.Add(YardCapacity.Create(tenantId, 2, "Pátio Principal").Value!);
+
+        var woInWashing = env.CreateWorkOrder("AAA1111");
+        woInWashing.ChangeStatus(WorkOrderStatus.InWashing);
+
+        var woFinishing = env.CreateWorkOrder("BBB2222");
+        woFinishing.ChangeStatus(WorkOrderStatus.InWashing);
+        woFinishing.ChangeStatus(WorkOrderStatus.Finishing);
+
+        var woWaiting = env.CreateWorkOrder("CCC3333");
+
+        var appService = env.CreateApplicationService();
+        var result = await appService.ChangeStatusAsync(tenantId, woWaiting.Id, new ChangeWorkOrderStatusRequest("InWashing"));
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("yard.capacity.exceeded", result.Error!.Code);
+        Assert.Equal(ErrorType.Conflict, result.Error.Type);
+        Assert.Equal(WorkOrderStatus.Waiting, woWaiting.Status);
+        Assert.Empty(env.MovedNotifications);
+    }
+
+    [Fact]
+    public async Task ChangeStatusAsync_WhenYardCapacityIsFull_ShouldAllowInWashingToFinishing()
+    {
+        var tenantId = Guid.CreateVersion7();
+        var env = new FakeYardOperationsEnvironment(tenantId);
+        env.YardCapacities.Add(YardCapacity.Create(tenantId, 1, "Box Único").Value!);
+
+        var woInWashing = env.CreateWorkOrder("AAA1111");
+        woInWashing.ChangeStatus(WorkOrderStatus.InWashing);
+
+        var appService = env.CreateApplicationService();
+        var result = await appService.ChangeStatusAsync(tenantId, woInWashing.Id, new ChangeWorkOrderStatusRequest("Finishing"));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("Finishing", result.Value!.Status);
+        Assert.Single(env.MovedNotifications);
+    }
+
+    [Fact]
+    public async Task ChangeStatusAsync_WhenYardCapacityIsFull_ShouldAllowReworkToInWashing()
+    {
+        var tenantId = Guid.CreateVersion7();
+        var env = new FakeYardOperationsEnvironment(tenantId);
+        env.YardCapacities.Add(YardCapacity.Create(tenantId, 1, "Box Único").Value!);
+
+        var woQuality = env.CreateWorkOrder("AAA1111");
+        woQuality.ChangeStatus(WorkOrderStatus.InWashing);
+        woQuality.ChangeStatus(WorkOrderStatus.Finishing);
+        woQuality.ChangeStatus(WorkOrderStatus.QualityControl);
+
+        var appService = env.CreateApplicationService();
+        var result = await appService.ChangeStatusAsync(
+            tenantId,
+            woQuality.Id,
+            new ChangeWorkOrderStatusRequest("InWashing", Notes: "Refazer lavagem do para-choque"));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("InWashing", result.Value!.Status);
+        Assert.Single(env.MovedNotifications);
+    }
+
+    [Fact]
+    public async Task ChangeStatusAsync_WhenYardCapacityIsNotConfigured_ShouldAllowWaitingToInWashing()
+    {
+        var tenantId = Guid.CreateVersion7();
+        var env = new FakeYardOperationsEnvironment(tenantId);
+
+        var woWaiting = env.CreateWorkOrder("AAA1111");
+
+        var appService = env.CreateApplicationService();
+        var result = await appService.ChangeStatusAsync(tenantId, woWaiting.Id, new ChangeWorkOrderStatusRequest("InWashing"));
+
+        Assert.True(result.IsSuccess);
+        Assert.Equal("InWashing", result.Value!.Status);
+    }
+
+    [Fact]
     public async Task AssignOperatorAsync_ShouldAssignActiveOperatorSuccessfully()
     {
         var tenantId = Guid.CreateVersion7();
